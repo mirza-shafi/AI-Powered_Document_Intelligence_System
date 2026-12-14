@@ -330,7 +330,7 @@ function PagesPanel({ doc }: { doc: DocumentDetail }) {
   const page = useApi<PageText>(selected ? `/api/v1/documents/${doc.id}/pages/${selected}` : null);
   if (doc.pages.length === 0) return <Empty>No pages extracted yet.</Empty>;
   return (
-    <div className="grid gap-4 lg:grid-cols-2">
+    <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
       <Table caption="Pages">
         <thead>
           <tr>

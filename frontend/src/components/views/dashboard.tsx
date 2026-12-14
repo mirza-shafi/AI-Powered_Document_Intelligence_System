@@ -101,7 +101,7 @@ function StatsBody({ s }: { s: DashboardStats }) {
         <Stat label="Failed jobs" value={formatNumber(s.failed_jobs)} />
       </dl>
 
-      <div className="grid gap-6 lg:grid-cols-3">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
         <Section title="Documents by status">
           <Table caption="Documents by status">
             <tbody>

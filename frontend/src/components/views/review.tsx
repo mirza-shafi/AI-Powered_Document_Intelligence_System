@@ -76,7 +76,7 @@ export function ReviewView() {
         title="Validation and review"
         description="Correct extracted fields and line items. Saving re-runs validation on the invoice."
       />
-      <div className="grid gap-6 xl:grid-cols-[24rem_minmax(0,1fr)]">
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-[24rem_minmax(0,1fr)]">
         <ReviewQueue selected={selected} onSelect={(id) => setParams({ invoice: id })} />
         <div className="min-w-0">
           {selected ? (
@@ -441,7 +441,7 @@ function InvoiceForm({
         ))}
       </fieldset>
 
-      <fieldset className="space-y-2">
+      <fieldset className="min-w-0 space-y-2">
         <legend className="text-sm font-semibold">Line items</legend>
         <Table caption="Editable line items">
           <thead>
