@@ -91,6 +91,12 @@ def open_pdf(path: Path) -> pymupdf.Document:
     return doc
 
 
+def pdf_was_repaired(path: Path) -> bool:
+    """True when MuPDF had to rebuild a damaged file (e.g. truncated) to open it; content may be missing."""
+    with open_pdf(path) as doc:
+        return bool(doc.is_repaired)
+
+
 def pdf_page_count(path: Path) -> int:
     with open_pdf(path) as doc:
         return doc.page_count

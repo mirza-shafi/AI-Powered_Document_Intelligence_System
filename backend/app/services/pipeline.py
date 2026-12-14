@@ -29,7 +29,7 @@ from app.services import jobs
 from app.services.document_processing.errors import ProcessingError
 from app.services.document_processing.file_validation import resolve_stored_path
 from app.services.document_processing.ocr import OcrEngine
-from app.services.document_processing.pdf import pdf_page_count
+from app.services.document_processing.pdf import pdf_page_count, pdf_was_repaired
 from app.services.document_processing.service import process_document_text
 from app.services.extraction.cache import LlmCache
 from app.services.extraction.llm import LlmProvider, LlmUsage
@@ -183,8 +183,11 @@ def _run_stages(
     # --- 1. text extraction -------------------------------------------------------------------
     _stage(session, job, document, "extract_text", 5)
     total_pages = None
+    repaired = False
     if document.file_type == "pdf":
-        total_pages = pdf_page_count(resolve_stored_path(settings.upload_dir, document.stored_path))
+        pdf_path = resolve_stored_path(settings.upload_dir, document.stored_path)
+        total_pages = pdf_page_count(pdf_path)
+        repaired = pdf_was_repaired(pdf_path)
 
     def on_page(done: int) -> None:
         job.heartbeat_at = jobs.now()
@@ -204,6 +207,7 @@ def _run_stages(
             "digital_pages": summary.digital_pages,
             "failed_pages": summary.failed_pages,
             "duration_ms": summary.duration_ms,
+            "repaired_file": repaired,
         },
     )
 
@@ -272,6 +276,8 @@ def _run_stages(
         session.commit()
 
     reasons = []
+    if repaired:
+        reasons.append("The PDF file was damaged and had to be repaired; some content may be missing")
     if failed_codes:
         reasons.append(
             f"{len(failed_codes)} invoice(s) could not be extracted ({', '.join(sorted(set(failed_codes)))})"

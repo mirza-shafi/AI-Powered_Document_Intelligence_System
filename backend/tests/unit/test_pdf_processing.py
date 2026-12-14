@@ -5,7 +5,7 @@ from synthetic import SynthInvoice, degrade, text_image, write_pdf
 
 from app.services.document_processing.errors import ErrorCode, ProcessingError
 from app.services.document_processing.ocr import OcrEngine, OcrError, OcrLine, OcrResult
-from app.services.document_processing.pdf import choose_method, iter_pdf_pages
+from app.services.document_processing.pdf import choose_method, iter_pdf_pages, pdf_was_repaired
 
 pytestmark = pytest.mark.unit
 
@@ -86,6 +86,14 @@ def test_corrupt_pdf(tmp_path: Path) -> None:
     with pytest.raises(ProcessingError) as exc:
         _iter(path, FakeOcr())
     assert exc.value.code == ErrorCode.CORRUPT_FILE
+
+
+def test_truncated_pdf_is_reported_as_repaired(tmp_path: Path) -> None:
+    whole = write_pdf(tmp_path / "w.pdf", [("text", SynthInvoice().lines())])
+    cut = tmp_path / "t.pdf"
+    cut.write_bytes(whole.read_bytes()[: whole.stat().st_size * 2 // 3])
+    assert pdf_was_repaired(whole) is False
+    assert pdf_was_repaired(cut) is True
 
 
 def test_page_limit(tmp_path: Path) -> None:

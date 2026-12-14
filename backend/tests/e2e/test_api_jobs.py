@@ -427,3 +427,15 @@ def test_transient_infra_error_requeues_then_fails(api) -> None:
     assert doc["status"] == "failed" and doc["error_code"] == "INFRA_UNAVAILABLE"
     # Messages to the client stay generic: no driver text, hosts or SQL.
     assert "connection refused" not in json.dumps(doc) and "SELECT" not in json.dumps(doc)
+
+
+def test_repaired_pdf_is_sent_to_review_with_reason(api, tmp_path):
+    """A truncated PDF that MuPDF can still open is processed, but a person is told the file was damaged."""
+    whole = write_pdf(tmp_path / "w.pdf", [("text", SynthInvoice(number="INV-7701").lines())]).read_bytes()
+    item = upload_one(api, ("truncated.pdf", whole[: len(whole) * 2 // 3], "application/pdf"))
+    assert api.run(item["job_id"]).status == "requires_review"
+    doc = api.client.get(f"/api/v1/documents/{item['document_id']}").json()
+    assert "damaged and had to be repaired" in doc["error_message"]
+    history = api.client.get(f"/api/v1/documents/{item['document_id']}/history?page_size=100").json()["items"]
+    text_stage = next(e for e in history if e["stage"] == "extract_text" and e["event"] == "stage_completed")
+    assert text_stage["details"]["repaired_file"] is True
