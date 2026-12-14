@@ -1,6 +1,6 @@
 # Architecture
 
-Status legend: **[built]** exists and is tested (Phases 1 to 5). **[planned]** is a design for a later phase and has no code yet.
+Status legend: **[built]** exists and is tested (Phases 1 to 5). Nothing in this document is still planned.
 
 ## System overview
 

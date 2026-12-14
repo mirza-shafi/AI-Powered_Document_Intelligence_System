@@ -17,7 +17,7 @@ Recorded 2026-12-14 during Phase 1. Every result below comes from a command run 
 | Git | 2.51.2 |
 | Tesseract | not installed |
 
-Platforms: **macOS arm64** (native venv) and **Linux arm64** (Docker image) were tested. **Linux amd64 was not tested** and stays unverified.
+Platforms: **macOS arm64** (native venv) and **Linux arm64** (Docker image) were tested. **Linux amd64** was checked only in the final wrap-up, by building the backend dev image with `docker buildx build --platform linux/amd64 --target dev` and running its unit tests under emulation on the same Mac: build exit 0, `240 passed, 53 deselected in 137.52s`. The full stack (e2e tests, worker, frontend) has not run on an amd64 host.
 
 Global Python was not touched. The dependency checks ran in a temporary uv venv outside the repo (deleted with the session scratch space).
 

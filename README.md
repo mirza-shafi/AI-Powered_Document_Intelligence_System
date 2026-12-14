@@ -2,7 +2,7 @@
 
 Extracts invoice data from PDFs, scans, images, Excel and CSV files, checks the arithmetic, flags records for review, cross-checks PDFs against other PDFs and spreadsheets, and makes everything searchable through a REST API and a web UI.
 
-Built for a 5-day AI Engineer assessment. **Current status: Phase 5 (dataset, evaluation, 1,000-page benchmark).** Documents are uploaded in the web UI or over HTTP and processed by the Celery worker: text extraction, invoice extraction with Groq, validation and a search index. People can review and correct invoices, search by keyword or meaning, and match invoices between two documents. A seeded synthetic dataset measures accuracy end to end, and a 1,000-page benchmark measures time and memory. See [Current status](#current-status) and [docs/evaluation_report.md](docs/evaluation_report.md).
+Built for a 5-day AI Engineer assessment. **Current status: complete (Phases 1 to 5 and a final audit).** Documents are uploaded in the web UI or over HTTP and processed by the Celery worker: text extraction, invoice extraction with Groq, validation and a search index. People can review and correct invoices, search by keyword or meaning, and match invoices between two documents. A seeded synthetic dataset measures accuracy end to end, and a 1,000-page benchmark measures time and memory. See [Current status](#current-status), [docs/evaluation_report.md](docs/evaluation_report.md) and the final audit in [docs/final_audit.md](docs/final_audit.md).
 
 ## Stack
 
@@ -35,7 +35,7 @@ Diagrams and data flow: [docs/architecture.md](docs/architecture.md). Tables: [d
 - About 4 GB of disk for images
 - Optional, for frontend work outside Docker: Node 22+
 
-Tested on macOS (Apple Silicon) with Docker's Linux arm64 VM. Linux amd64 has not been tested.
+Tested on macOS (Apple Silicon) with Docker's Linux arm64 VM. For Linux amd64, the backend image builds and its 240 unit tests pass under emulation on the same Mac; the full stack has not been run on an amd64 host.
 
 ## Setup
 
@@ -140,6 +140,8 @@ docker compose --profile test run --rm tests pytest -v -m unit    # mocked, no s
 docker compose --profile test run --rm tests pytest -v -m e2e     # real services
 ```
 
+The tests are copied into the dev image, so rebuild it after changing code: `docker compose --profile test build tests`.
+
 `e2e` tests that call Groq (`tests/e2e/test_groq_extraction.py`) send a few small synthetic invoices and are skipped when `GROQ_API_KEY` is empty. Processing e2e tests use a throwaway migrated database and a temporary upload folder.
 
 The migration tests create a throwaway database (`docintel_test_<random>`), run upgrade, downgrade and re-upgrade there, and drop it. The application database is never migrated down.
@@ -194,7 +196,7 @@ docker compose --profile test run --rm -v ./scripts:/app/scripts -v ./datasets:/
   tests python scripts/generate_dataset.py --benchmark-pages 1000
 
 # 2. evaluate the running stack end to end (needs GROQ_API_KEY and an empty database;
-#    uses about 40 Groq requests; deletes what it uploaded when done)
+#    used 51 Groq requests in the recorded run; deletes what it uploaded when done)
 docker compose --profile test run --rm -v ./scripts:/app/scripts -v ./datasets:/app/datasets \
   -v ./docs:/app/docs tests python scripts/evaluate.py --out docs/evaluation/results.json
 
@@ -212,7 +214,7 @@ Latest results (2026-12-14): field accuracy 0.9975, line-item F1 1.0, validation
 |---|---|
 | Compose stack, health and readiness, JSON logs, error schema | Working, tested |
 | Database schema (11 tables), migration, full-text and vector indexes | Working, tested (including downgrade) |
-| Frontend: 9 pages on live API data, generated API types | Working; lint, type check, build and flow tests pass. Not checked by hand in a browser |
+| Frontend: 9 pages on live API data, generated API types | Working; lint, type check, build and flow tests pass. Checked in a headless Chromium against the live stack (see [docs/test_results.md](docs/test_results.md)) |
 | Upload (multi-file) with validation and storage (extension, MIME, magic bytes, size, safe paths, SHA-256) | Working, tested |
 | Text extraction: digital PDF, per-page OCR decision, image preprocessing + RapidOCR, multi-frame TIFF, XLSX/XLS/CSV | Working, tested |
 | Invoice boundaries, Groq structured extraction, grounding, cache, spreadsheet column mapping | Working, tested (including real Groq calls) |
@@ -235,8 +237,8 @@ Requirement-by-requirement status: [docs/traceability.md](docs/traceability.md).
 - Accuracy is measured on synthetic invoices (three layouts); real invoices will score lower. OCR and boundary rules have only been tested on synthetic documents.
 - OCR is the slow step: about 4.9 s per scanned page on this machine (128 scanned pages took 621 s of the 1,000-page run).
 - The Groq token-window state is kept per job and per worker process, so parallel jobs still get some 429s (10 in the evaluation run, all recovered).
-- Linux amd64 has not been tested.
-- The UI has not been checked by hand in a browser; it is covered by build checks, HTTP checks and tests of the upload, correction and search flows.
+- Linux amd64 is only checked by building the backend image and running its unit tests under emulation; the full stack has not run on an amd64 host.
+- The UI was checked in a headless Chromium (pages, uploads, previews, review, verification, search, three screen widths), not by a person; no screen-reader or cross-browser testing.
 - Progress is polled (every 1.5 to 2 seconds while work is running), not pushed.
 - Cross-verification holds both sides in memory; each side is limited to 2,000 invoices by default.
 - After an API restart the embedding model loads in the background (about 28 s here); semantic queries in that window wait for it.

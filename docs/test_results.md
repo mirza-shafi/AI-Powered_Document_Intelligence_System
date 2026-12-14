@@ -1,6 +1,179 @@
 # Test results
 
-Raw output of commands run during Phases 1 to 5 on 2026-12-14 (macOS arm64 host, Docker Desktop Linux arm64 VM). The newest phase comes first; earlier records follow unchanged. Output is pasted as captured; ANSI colour codes were stripped, and long outputs are trimmed where marked. Mocked (`unit`) and real-service (`e2e`) results are reported separately.
+Raw output of commands run during Phases 1 to 5 and the final wrap-up on 2026-12-14 (macOS arm64 host, Docker Desktop Linux arm64 VM). The newest phase comes first; earlier records follow unchanged. Output is pasted as captured; ANSI colour codes were stripped, and long outputs are trimmed where marked. Mocked (`unit`) and real-service (`e2e`) results are reported separately.
+
+## Final wrap-up (2026-12-14)
+
+Checks for the final audit. Same host and Docker VM unless stated. All commands below ran in this session; output is pasted as captured and trimmed where marked. The Groq key was never printed.
+
+### Wrap-up summary
+
+| Check | Result |
+|---|---|
+| `docker compose --profile test run --rm tests pytest -v` (README command, rebuilt dev image) | 294 passed in 222.73s (0 skipped; includes the Groq e2e tests) |
+| `pytest -q scripts/tests` (README command) | 15 passed in 14.18s |
+| `ruff check` and `ruff format --check` over `app tests migrations scripts` | All checks passed; 121 files already formatted |
+| Frontend commands from the README in a fresh `git clone` (`npm ci`, lint, typecheck, `check:api`, build, `npm test`) | exit 0; 0 vulnerabilities; `API types up to date`; 12 passed |
+| Frontend after the layout fix (host) | lint and typecheck pass; 12 passed |
+| Headless Chromium against the live stack | 21 of 25 checks passed on the first run; the 4 failures were 3 script mistakes and 1 real layout bug, fixed in `ad4d218`; re-checks below all pass |
+| Linux amd64: `docker buildx build --platform linux/amd64 --target dev` | exit 0, image `linux/amd64` |
+| Linux amd64: `pytest -m unit` in that image (QEMU emulation) | 240 passed, 53 deselected in 137.52s |
+| README API demo, health, ready, migrate commands | outputs match the README |
+| Dataset regeneration with the default seed | ground truth, CSV and images byte-identical; 21 readable PDFs same text and same rendered pages; XLSX same cells |
+| README benchmark command, 40-page smoke run, `--llm-units 0` | ran; LLM step reported `NOT RUN: --llm-units 0` |
+| Secrets scan of all Git history for `gsk_` keys | 0 matches; only `.env.example` ever tracked |
+| Data left by the wrap-up | 0 documents, verification runs, embeddings and jobs; no stored files |
+
+New test: `tests/unit/test_app.py::test_logs_hold_no_query_body_headers_or_key` (SEC-06). Commit `2c30d40`.
+
+### Headless browser check
+
+A Node script (kept in the session scratchpad, not in the repo) drove Chromium 1234 through `playwright-core` 1.62.1 against `http://localhost:3000` with the API at `http://localhost:8000`. It uploaded 4 synthetic files from `datasets/generated/`: 2 by a simulated drag and drop and 2 through the file picker. The PDF and image invoices went through the normal pipeline, including Groq extraction; the request count for this run was not recorded. The documents and their stored files were deleted afterwards with `scripts/evaluate.py`'s `cleanup()`.
+
+First run:
+
+```
+PASS  load /  — HTTP 200, h1="Dashboard"
+PASS  load /documents  — HTTP 200, h1="Documents"
+PASS  load /upload  — HTTP 200, h1="Upload"
+PASS  load /queue  — HTTP 200, h1="Processing Queue"
+PASS  load /review  — HTTP 200, h1="Validation and review"
+PASS  load /verification  — HTTP 200, h1="Cross-verification"
+PASS  load /search  — HTTP 200, h1="Search"
+PASS  load /history  — HTTP 200, h1="Processing History"
+PASS  drag-and-drop upload of 2 files
+PASS  file-picker upload of 2 files
+FAIL  upload page shows processing finish  — 602 s
+statuses: april_ledger.csv=requires_review, april_batch.pdf=completed, image_classic.png=requires_review, digital_total_error.pdf=requires_review
+FAIL  detail preview digital_total_error.pdf  — src fetch null
+FAIL  detail preview image_classic.png  — src fetch null
+PASS  reprocess from detail page  — status after: requires_review
+PASS  review: list, original preview, edit + save  — 3 invoices listed; "Invoice NW/26/6411p. 1 · version 2"
+PASS  verification run from UI  — 4
+Matched
+PASS  keyword search  — 6 results
+PASS  semantic search  — 7 results
+PASS  with data /  — 20 table rows
+PASS  with data /documents  — 4 table rows
+PASS  with data /queue  — 5 table rows
+PASS  with data /history  — 50 table rows
+PASS  mobile 390px /: no page-level horizontal scroll  — overflow 0px
+PASS  mobile 390px /documents: no page-level horizontal scroll  — overflow 0px
+FAIL  mobile 390px /review: no page-level horizontal scroll  — overflow 36px
+
+console errors: none
+API failures (>=400): [
+  'failed http://localhost:8000/api/v1/documents/06a1d521-7431-4c82-9fe9-855bf1429c00/file net::ERR_ABORTED'
+]
+API calls seen: 164
+history entries for reprocessed doc: 22
+
+21/25 checks passed
+```
+
+What the failures were:
+
+- **Processing finish:** a script mistake. Its text match also caught the "Processing" column header and the sidebar link. The screenshot at that point shows both files at "Completed" and "Needs review" with full progress bars.
+- **Detail previews:** a script mistake. The preview is on the "Original" tab, and the script looked on the default tab. Re-check on `?tab=original`:
+
+  ```
+  digital_total_error.pdf | file response: 200 application/pdf | iframe: 1 | img loaded: null | panel:
+  image_classic.png | file response: 200 image/png | iframe: 0 | img loaded: true | panel:
+  april_ledger.csv | file response: none | iframe: 0 | img loaded: null | panel: Spreadsheets are not previewed inline; the extracted sheet text is under Pages. Open the original file.
+  console errors: none
+  ```
+
+- **`ERR_ABORTED`:** the review page's original-file iframe was still loading when the script moved to the next page.
+- **Review page at 390 px:** a real bug. A wider check over 10 views at three widths then found more:
+
+  ```
+  width 390: 10 pages, overflow: /review?scope=all&invoice=7c283d00-275d-49df-8033-620d34798713: 26px, console errors: 0
+  width 768: 10 pages, overflow: /: 122px; /documents: 232px; /queue: 739px; /verification: 303px; /history: 572px; /documents/25cf7d1c-31ca-4b59-ac3b-da12eebf7815: 36px, console errors: 0
+  width 1440: 10 pages, overflow: /queue: 67px, console errors: 0
+  ```
+
+  `<main>` and the line-items `<fieldset>` grew to the width of their widest table, so the table's own scroll container never took effect. The fix adds `min-w-0` to both and `grid-cols-1` to three grids (commit `ad4d218`). After rebuilding the frontend image:
+
+  ```
+  width 390: 10 pages, overflow: none, console errors: 0
+  width 768: 10 pages, overflow: none, console errors: 0
+  width 1440: 10 pages, overflow: none, console errors: 0
+  ```
+
+Not covered by the browser check: keyboard-only use, screen readers, browsers other than Chromium, pagination beyond the first page, and error states (covered by unit tests only).
+
+### Linux amd64 (emulated)
+
+```
+$ docker buildx build --platform linux/amd64 --target dev -t docintel-backend:dev-amd64 --load backend
+#21 DONE 122.4s
+exit=0
+$ docker image inspect docintel-backend:dev-amd64 --format '{{.Os}}/{{.Architecture}} {{.Size}}'
+linux/amd64 628741849
+$ docker run --rm --platform linux/amd64 --network none -e GROQ_API_KEY= docintel-backend:dev-amd64 python -m pytest -m unit -q -p no:cacheprovider
+........................................................................ [ 30%]
+........................................................................ [ 60%]
+........................................................................ [ 90%]
+........................                                                 [100%]
+240 passed, 53 deselected in 137.52s (0:02:17)
+```
+
+This ran under QEMU emulation on the arm64 Mac, without network. e2e tests, the worker and the frontend were not run on amd64.
+
+### README commands
+
+```
+$ curl -s http://localhost:8000/health
+{"status":"ok"}
+$ curl -s http://localhost:8000/ready
+{"status":"ready","checks":{"database":"ok","pgvector":"ok","queue":"ok","storage":"ok"}}
+$ docker compose run --rm --no-deps migrate alembic current
+0002 (head)
+$ curl -s -F "files=@demo.csv;type=text/csv" http://localhost:8000/api/v1/documents
+{"items":[{"filename":"demo.csv","accepted":true,"document_id":"ca35948b-…","job_id":"e95f9219-…","status":"queued","duplicate_of_document_id":null,"error":null}],"accepted":1,"rejected":0}
+$ curl -s http://localhost:8000/api/v1/documents/<document_id>/status      # trimmed
+{"document_id":"ca35948b-…","status":"completed","progress_pct":100,"stage":"done", … "llm_requests":0, …}
+$ curl -s http://localhost:8000/api/v1/documents/<document_id>/invoices    # trimmed
+[{… "sheet_name":"csv","row_start":2,"row_end":2,"invoice_number":"DEMO-1","invoice_date":"2026-01-15","supplier_name":"Northwind Paper Co","customer_name":"Example Retail","subtotal":"100.0000","tax":"10.0000","total":"110.0000","currency":"USD" …
+$ curl -s "http://localhost:8000/api/v1/search/semantic?q=office+paper+supplies&k=5"   # trimmed
+{"query":"office paper supplies","model":"sentence-transformers/all-MiniLM-L6-v2","results":[{"document_id":"ca35948b-…","document_name":"demo.csv", …
+```
+
+The keyword and invoice-filter searches also returned the demo invoice. The demo document was deleted afterwards.
+
+Fresh clone, frontend (trimmed to the result lines):
+
+```
+added 636 packages, and audited 637 packages in 44s
+found 0 vulnerabilities
+API types up to date
+✓ Compiled successfully in 26.7s
+ Test Files  3 passed (3)
+      Tests  12 passed (12)
+exit=0
+```
+
+Dataset regeneration: SHA-256 of all 55 files under `datasets/generated/` (including per-file ground truth) before and after re-running `generate_dataset.py`. The ground truth, CSV and image files matched. The PDFs and XLSX did not, so a second copy was generated and compared by content:
+
+```
+password_protected.pdf encrypted, page count 1 1
+pdfs with same text and same rendered pages: 21 differ: 0
+xlsx cells equal: True | created: 2026-12-14 12:57:58 2026-12-14 12:58:23
+```
+
+(MuPDF printed "object is not a stream" for the deliberately truncated PDF, which it then repaired.)
+
+Benchmark command, 40-page smoke run:
+
+```
+benchmark: 40 pages, 28 invoices, 2 scanned pages, 0.3 MB -> /app/datasets/benchmark/large_40.pdf
+ "llm": {
+  "status": "NOT RUN: --llm-units 0"
+ }
+[13:00:04] results -> /tmp/b40.json
+```
+
+Not re-run in the wrap-up: the full evaluation (`scripts/evaluate.py`, 51 Groq requests) and the full 1,000-page benchmark. Their Phase 5 output is below.
 
 ## Phase 5 (2026-12-14)
 

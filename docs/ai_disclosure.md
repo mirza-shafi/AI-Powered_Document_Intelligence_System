@@ -94,9 +94,21 @@ The project owner approved starting Phase 5. The assistant then:
 - Wrote `docs/evaluation_report.md` from the results files and updated decisions (ADR-046 to ADR-049), test results, traceability, the schema doc, the datasets README, this file and the README.
 - Made the local Git commits, each with a co-authored trailer.
 
+## Final wrap-up (2026-12-14): what the AI assistant did
+
+The project owner approved the final wrap-up. The assistant then:
+
+- Added a log test for SEC-06.
+- Built the backend image for linux/amd64 and ran its unit tests under emulation.
+- Ran a headless Chromium check of the web UI against the running stack. It uploaded 4 generated synthetic files, which went through the normal pipeline, including Groq. It then deleted those documents and their stored files.
+- Found and fixed a layout bug that made pages scroll sideways below desktop width (commit `ad4d218`).
+- Re-ran the README commands: the frontend ones in a fresh clone, the rest against the running stack. It corrected the README where it was wrong (the Groq request count) or out of date (amd64, browser check, test image rebuild).
+- Updated the traceability statuses from what it observed, and wrote `final_audit.md`.
+- Made the local Git commits, each with a co-authored trailer.
+
 ## What the human did
 
-The project owner wrote the brief and the engineering rules and made the review decisions (rename the rules file, bind-mount storage, a shorter Phase 1 timebox, a bare frontend shell). For Phase 2 the owner approved the start, configured the Groq API key, and edited `.gitignore` to remove the assessment-material entries (commit `697e4c1`, authored by the owner). For Phase 3 the owner approved the start. For Phase 4 the owner approved the start. For Phase 5 the owner approved the start.
+The project owner wrote the brief and the engineering rules and made the review decisions (rename the rules file, bind-mount storage, a shorter Phase 1 timebox, a bare frontend shell). For Phase 2 the owner approved the start, configured the Groq API key, and edited `.gitignore` to remove the assessment-material entries (commit `697e4c1`, authored by the owner). For Phase 3 the owner approved the start. For Phase 4 the owner approved the start. For Phase 5 the owner approved the start. The owner approved the final wrap-up.
 
 Section for the owner to complete:
 
