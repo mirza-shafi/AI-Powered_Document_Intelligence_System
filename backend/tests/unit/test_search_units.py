@@ -61,3 +61,36 @@ def test_split_headline_marks_highlights():
     assert split_headline(h) == [("Supplier ", False), ("Northwind", True), (" invoice ", False), ("INV-1", True)]
     assert split_headline("") == []
     assert split_headline(f"{START}open") == [("open", True)]
+
+
+def test_embedder_warmup_runs_in_background_and_can_be_disabled(monkeypatch):
+    import app.main as main
+    from app.core.config import Settings
+
+    loaded: list[str] = []
+
+    class FakeEmbedder:
+        def encode(self, texts):
+            loaded.extend(texts)
+            return []
+
+    monkeypatch.setattr(main, "get_embedder", lambda model, batch: FakeEmbedder())
+    thread = main.start_embedder_warmup(Settings(embedding_warmup=True, embeddings_enabled=True))
+    assert thread is not None and thread.daemon
+    thread.join(timeout=5)
+    assert loaded == ["warm-up"]
+
+    assert main.start_embedder_warmup(Settings(embedding_warmup=False)) is None
+    assert main.start_embedder_warmup(Settings(embeddings_enabled=False)) is None
+
+
+def test_embedder_warmup_failure_is_logged_not_raised(monkeypatch, caplog):
+    import app.main as main
+    from app.core.config import Settings
+
+    def boom(model, batch):
+        raise OSError("model files missing")
+
+    monkeypatch.setattr(main, "get_embedder", boom)
+    main._warm_embedder(Settings())
+    assert any(r.message == "embedder_warmup_failed" for r in caplog.records)

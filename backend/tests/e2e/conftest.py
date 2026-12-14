@@ -120,6 +120,7 @@ def api(migrated_session: Session, tmp_path) -> Iterator[ApiHarness]:
         max_files_per_upload=3,
         job_max_attempts=2,
         cors_origins=["http://localhost:3000"],
+        embedding_warmup=False,
     )
     factory = sessionmaker(bind=migrated_session.get_bind(), expire_on_commit=False)
     dispatched: list[str] = []

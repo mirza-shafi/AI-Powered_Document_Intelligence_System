@@ -2,8 +2,11 @@
 
 import logging
 import re
+import threading
 import time
 import uuid
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
@@ -12,6 +15,7 @@ from app.api.router import api_router
 from app.core.config import Settings, get_settings
 from app.core.errors import register_exception_handlers
 from app.core.logging import configure_logging, request_id_ctx
+from app.services.search.embedder import get_embedder
 
 logger = logging.getLogger("app.request")
 
@@ -27,14 +31,40 @@ def _error_response(status: int, code: str, message: str) -> Response:
     return JSONResponse(status_code=status, content={"error": {k: v for k, v in body["error"].items() if v}})
 
 
+def _warm_embedder(settings: Settings) -> None:
+    """Load the embedding model once so the first semantic search does not pay the load time.
+    Failures are logged and left to the search endpoint, which reports them per request."""
+    try:
+        start = time.perf_counter()
+        get_embedder(settings.embedding_model, settings.embedding_batch_size).encode(["warm-up"])
+        logger.info("embedder_ready", extra={"duration_ms": round((time.perf_counter() - start) * 1000, 1)})
+    except Exception as exc:  # startup must not fail because the model is unavailable
+        logger.warning("embedder_warmup_failed", extra={"error_type": type(exc).__name__})
+
+
+def start_embedder_warmup(settings: Settings) -> threading.Thread | None:
+    if not (settings.embeddings_enabled and settings.embedding_warmup):
+        return None
+    thread = threading.Thread(target=_warm_embedder, args=(settings,), name="embedder-warmup", daemon=True)
+    thread.start()
+    return thread
+
+
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()
     configure_logging(settings.log_level)
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        # A daemon thread: startup and /health are not blocked while the model loads.
+        start_embedder_warmup(settings)
+        yield
 
     app = FastAPI(
         title="Document Intelligence API",
         version="0.1.0",
         description="Invoice document processing, extraction, validation and search.",
+        lifespan=lifespan,
     )
 
     app.add_middleware(

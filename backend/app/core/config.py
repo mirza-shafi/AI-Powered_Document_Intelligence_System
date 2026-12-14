@@ -82,6 +82,8 @@ class Settings(BaseSettings):
 
     # Semantic search
     embeddings_enabled: bool = True
+    # Load the embedding model in a background thread when the API starts, so the first query is not slow.
+    embedding_warmup: bool = True
     chunk_size_chars: int = Field(800, ge=200, le=4000)
     chunk_overlap_chars: int = Field(150, ge=0, le=2000)
     embedding_batch_size: int = Field(32, ge=1, le=512)
