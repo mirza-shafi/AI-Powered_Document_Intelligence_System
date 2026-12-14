@@ -99,8 +99,12 @@ def extract_from_tables(
     for page_number, table in tables:
         mapping = map_sheet(table)
         if mapping.mapped:
-            for inv in mapping.invoices:
+            for i, inv in enumerate(mapping.invoices):
                 reasons = []
+                if i in mapping.repeated_from_row:
+                    reasons.append(
+                        f"invoice number already appears on row {mapping.repeated_from_row[i]} of sheet '{table.name}'"
+                    )
                 if inv.uncertain_fields:
                     reasons.append("uncertain fields: " + ", ".join(sorted(inv.uncertain_fields)))
                 out.outcomes.append(UnitOutcome(invoice=inv, review_reasons=reasons))

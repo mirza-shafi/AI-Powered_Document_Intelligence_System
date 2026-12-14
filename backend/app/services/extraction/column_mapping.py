@@ -1,8 +1,10 @@
-"""Deterministic spreadsheet extraction: map header synonyms to invoice fields, group rows by invoice number.
+"""Deterministic spreadsheet extraction: map header synonyms to invoice fields, group rows into invoices.
 
 Supports both common layouts:
-  - one row per invoice (header fields only), and
-  - one row per line item with the invoice fields repeated, or filled only on the first row of each invoice.
+  - one row per invoice (header fields only): every row is its own invoice, and
+  - one row per line item with the invoice fields repeated, or filled only on the first row of each invoice:
+    consecutive rows with the same invoice number form one invoice.
+An invoice number that appears again further down is a separate record (a possible duplicate).
 Mapping succeeds only if an invoice-number column and a total or amount column are found. Otherwise the
 caller falls back to the LLM for that sheet. Every invoice keeps its sheet name and row range.
 """
@@ -83,6 +85,8 @@ class MappingResult:
     invoices: list[ExtractedInvoice] = field(default_factory=list)
     skipped_rows: list[int] = field(default_factory=list)
     reason: str | None = None
+    # Index into `invoices` -> first row where the same invoice number already appeared.
+    repeated_from_row: dict[int, int] = field(default_factory=dict)
 
 
 def map_header(cells: list[str]) -> dict[str, int]:
@@ -122,8 +126,11 @@ def map_sheet(table: SheetTable) -> MappingResult:
         return result
     result.mapped = True
 
-    by_number: dict[str, ExtractedInvoice] = {}
+    # Only consecutive rows with the same number form one invoice (line-item layout). A number that
+    # repeats further down is a separate record, so duplicate detection can see it.
     current: ExtractedInvoice | None = None
+    current_key: str | None = None
+    first_row: dict[str, int] = {}
     for row_number, cells in table.rows:
         if header_row is not None and row_number <= header_row:
             continue
@@ -131,7 +138,8 @@ def map_sheet(table: SheetTable) -> MappingResult:
         has_line = any(_cell(cells, columns, c) for c in LINE_COLUMNS if c in columns)
         if raw_number:
             key = normalize_invoice_number(raw_number) or raw_number
-            inv = by_number.get(key)
+            continues = current is not None and key == current_key and has_line_cols
+            inv = current if continues else None
             if inv is None:
                 inv = ExtractedInvoice(
                     invoice_number=raw_number,
@@ -143,9 +151,12 @@ def map_sheet(table: SheetTable) -> MappingResult:
                 inv.evidence["invoice_number"] = Evidence(
                     page=None, snippet=raw_number, sheet=table.name, row=row_number
                 )
-                by_number[key] = inv
+                if key in first_row:
+                    result.repeated_from_row[len(result.invoices)] = first_row[key]
+                else:
+                    first_row[key] = row_number
                 result.invoices.append(inv)
-            current = inv
+            current, current_key = inv, key
         elif current is None or not has_line:
             result.skipped_rows.append(row_number)
             continue
