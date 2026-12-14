@@ -1,5 +1,7 @@
 """E2E fixtures: real PostgreSQL and Valkey from the Compose stack. Never SQLite."""
 
+from __future__ import annotations
+
 import uuid
 from collections.abc import Iterator
 
@@ -7,6 +9,7 @@ import pytest
 from alembic.config import Config
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import URL, Engine, make_url
+from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 
@@ -43,3 +46,18 @@ def disposable_db_url() -> Iterator[str]:
         with admin.connect() as conn:
             conn.execute(text(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)'))
         admin.dispose()
+
+
+@pytest.fixture
+def migrated_session(disposable_db_url: str) -> Iterator[Session]:
+    """A session on a freshly migrated disposable database."""
+    from alembic import command
+
+    command.upgrade(alembic_config(disposable_db_url), "head")
+    engine = create_engine(disposable_db_url)
+    session = Session(engine, expire_on_commit=False)
+    try:
+        yield session
+    finally:
+        session.close()
+        engine.dispose()

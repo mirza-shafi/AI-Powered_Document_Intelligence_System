@@ -19,7 +19,9 @@ class SynthInvoice:
     supplier: str = "Northwind Paper Co"
     customer: str = "Example Retail Group"
     currency: str = "USD"
-    items: list[tuple[str, int, str]] = field(default_factory=lambda: [("A4 paper box", 2, "25.00"), ("Toner cartridge", 1, "50.00")])
+    items: list[tuple[str, int, str]] = field(
+        default_factory=lambda: [("A4 paper box", 2, "25.00"), ("Toner cartridge", 1, "50.00")]
+    )
     tax_rate: Decimal = Decimal("0.10")
 
     @property
@@ -35,8 +37,13 @@ class SynthInvoice:
         return self.subtotal + self.tax
 
     def header_lines(self, page_marker: str | None = None) -> list[str]:
-        lines = [self.supplier, "TAX INVOICE", f"Invoice Number: {self.number}", f"Invoice Date: {self.date}",
-                 f"Bill To: {self.customer}"]
+        lines = [
+            self.supplier,
+            "TAX INVOICE",
+            f"Invoice Number: {self.number}",
+            f"Invoice Date: {self.date}",
+            f"Bill To: {self.customer}",
+        ]
         if page_marker:
             lines.append(page_marker)
         return lines
@@ -49,7 +56,11 @@ class SynthInvoice:
         return out
 
     def total_lines(self) -> list[str]:
-        return [f"Subtotal: {self.subtotal:.2f}", f"Tax (10%): {self.tax:.2f}", f"Total: {self.total:.2f} {self.currency}"]
+        return [
+            f"Subtotal: {self.subtotal:.2f}",
+            f"Tax (10%): {self.tax:.2f}",
+            f"Total: {self.total:.2f} {self.currency}",
+        ]
 
     def lines(self) -> list[str]:
         return self.header_lines() + [""] + self.item_lines() + [""] + self.total_lines()
@@ -59,7 +70,9 @@ def font(size: int = 28) -> ImageFont.FreeTypeFont:
     return ImageFont.load_default(size=size)
 
 
-def text_image(lines: list[str], width: int = 1240, height: int = 1754, size: int = 28, margin: int = 80) -> Image.Image:
+def text_image(
+    lines: list[str], width: int = 1240, height: int = 1754, size: int = 28, margin: int = 80
+) -> Image.Image:
     """A white page with black text, roughly A4 at 150 DPI."""
     img = Image.new("L", (width, height), 255)
     draw = ImageDraw.Draw(img)
