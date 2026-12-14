@@ -20,6 +20,13 @@ _SAFE_REQUEST_ID = re.compile(r"^[A-Za-z0-9._-]{8,64}$")
 _DOCS_PATHS = ("/docs", "/redoc", "/openapi.json")
 
 
+def _error_response(status: int, code: str, message: str) -> Response:
+    from fastapi.responses import JSONResponse
+
+    body = {"error": {"code": code, "message": message, "request_id": request_id_ctx.get()}}
+    return JSONResponse(status_code=status, content={"error": {k: v for k, v in body["error"].items() if v}})
+
+
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()
     configure_logging(settings.log_level)
@@ -38,6 +45,19 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         allow_headers=["Content-Type", "X-Request-ID"],
         expose_headers=["X-Request-ID"],
     )
+
+    upload_limit = settings.max_upload_bytes * settings.max_files_per_upload + 1024 * 1024  # + multipart overhead
+
+    @app.middleware("http")
+    async def upload_size_guard(request: Request, call_next) -> Response:  # type: ignore[no-untyped-def]
+        """Reject oversized uploads before the multipart body is spooled to disk."""
+        if request.method == "POST" and request.url.path.rstrip("/") == "/api/v1/documents":
+            length = request.headers.get("content-length")
+            if length is None:
+                return _error_response(411, "LENGTH_REQUIRED", "Content-Length header is required for uploads")
+            if not length.isdigit() or int(length) > upload_limit:
+                return _error_response(413, "PAYLOAD_TOO_LARGE", "Upload exceeds the allowed total size")
+        return await call_next(request)
 
     @app.middleware("http")
     async def request_context(request: Request, call_next) -> Response:  # type: ignore[no-untyped-def]
@@ -62,11 +82,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             request_id_ctx.reset(token)
         response.headers["X-Request-ID"] = rid
         response.headers["X-Content-Type-Options"] = "nosniff"
-        response.headers["X-Frame-Options"] = "DENY"
         response.headers["Referrer-Policy"] = "no-referrer"
-        if not request.url.path.startswith(_DOCS_PATHS):
-            # JSON API: nothing to load or frame. Swagger UI needs its CDN assets, so it is exempt.
-            response.headers["Content-Security-Policy"] = "default-src 'none'; frame-ancestors 'none'"
+        # A route that sets its own CSP (the file preview, framed by the frontend) keeps it.
+        if "content-security-policy" not in response.headers:
+            response.headers["X-Frame-Options"] = "DENY"
+            if not request.url.path.startswith(_DOCS_PATHS):
+                # JSON API: nothing to load or frame. Swagger UI needs its CDN assets, so it is exempt.
+                response.headers["Content-Security-Policy"] = "default-src 'none'; frame-ancestors 'none'"
         return response
 
     register_exception_handlers(app)

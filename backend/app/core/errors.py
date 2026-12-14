@@ -21,11 +21,14 @@ logger = logging.getLogger(__name__)
 class AppError(Exception):
     """Domain error with a stable machine-readable code and a client-safe message."""
 
-    def __init__(self, code: str, message: str, status_code: int = 400) -> None:
+    def __init__(
+        self, code: str, message: str, status_code: int = 400, details: list[dict[str, Any]] | None = None
+    ) -> None:
         super().__init__(message)
         self.code = code
         self.message = message
         self.status_code = status_code
+        self.details = details
 
 
 def _response(status: int, code: str, message: str, details: list[dict[str, Any]] | None = None) -> JSONResponse:
@@ -34,11 +37,11 @@ def _response(status: int, code: str, message: str, details: list[dict[str, Any]
 
 
 async def _app_error(_: Request, exc: AppError) -> JSONResponse:
-    return _response(exc.status_code, exc.code, exc.message)
+    return _response(exc.status_code, exc.code, exc.message, exc.details)
 
 
 async def _http_error(_: Request, exc: StarletteHTTPException) -> JSONResponse:
-    code = {404: "not_found", 405: "method_not_allowed"}.get(exc.status_code, "http_error")
+    code = {404: "NOT_FOUND", 405: "METHOD_NOT_ALLOWED"}.get(exc.status_code, "HTTP_ERROR")
     message = exc.detail if isinstance(exc.detail, str) else "Request failed"
     return _response(exc.status_code, code, message)
 
@@ -46,12 +49,12 @@ async def _http_error(_: Request, exc: StarletteHTTPException) -> JSONResponse:
 async def _validation_error(_: Request, exc: RequestValidationError) -> JSONResponse:
     # Only location and message: the rejected input value is never echoed back.
     details = [{"loc": [str(p) for p in e.get("loc", ())], "msg": e.get("msg", "")} for e in exc.errors()]
-    return _response(422, "validation_error", "Request validation failed", details)
+    return _response(422, "VALIDATION_ERROR", "Request validation failed", details)
 
 
 async def _unhandled(_: Request, exc: Exception) -> JSONResponse:
     logger.exception("unhandled_error", extra={"error_type": type(exc).__name__})
-    return _response(500, "internal_error", "An unexpected error occurred")
+    return _response(500, "INTERNAL_ERROR", "An unexpected error occurred")
 
 
 def register_exception_handlers(app: FastAPI) -> None:

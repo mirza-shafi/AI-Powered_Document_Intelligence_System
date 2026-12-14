@@ -50,13 +50,13 @@ def test_not_found_uses_error_schema(client: TestClient) -> None:
     r = client.get("/nope")
     assert r.status_code == 404
     body = r.json()["error"]
-    assert body["code"] == "not_found" and body["request_id"]
+    assert body["code"] == "NOT_FOUND" and body["request_id"]
 
 
 def test_unhandled_error_is_generic(client: TestClient) -> None:
     r = client.get("/_boom")
     assert r.status_code == 500
-    assert r.json()["error"]["code"] == "internal_error"
+    assert r.json()["error"]["code"] == "INTERNAL_ERROR"
     assert "secret" not in r.text and "/app/path" not in r.text and "Traceback" not in r.text
 
 

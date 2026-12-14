@@ -61,3 +61,76 @@ def migrated_session(disposable_db_url: str) -> Iterator[Session]:
     finally:
         session.close()
         engine.dispose()
+
+
+class FailingOcr:
+    """OCR stand-in for API tests: the documents used there have no image pages."""
+
+    name = "none"
+
+    def recognize(self, image: bytes):  # pragma: no cover - only hit if a test is wrong
+        raise AssertionError("OCR was not expected in this test")
+
+    recognize_array = recognize
+
+
+class ApiHarness:
+    """TestClient on a migrated disposable database. Jobs are dispatched to a list, not to Celery;
+    tests run them with run(), which calls the same pipeline the worker task calls."""
+
+    def __init__(self, session_factory, settings, client, dispatched) -> None:
+        self.session_factory = session_factory
+        self.settings = settings
+        self.client = client
+        self.dispatched: list[str] = dispatched
+        self.provider = None
+
+    def run(self, job_id: str, provider=None, cache=None, provider_factory=None):
+        from app.services.extraction.cache import MemoryCache
+        from app.services.pipeline import PipelineDeps, run_job
+
+        deps = PipelineDeps(FailingOcr(), cache or MemoryCache(), provider_factory or (lambda: provider))
+        with self.session_factory() as s:
+            return run_job(s, uuid.UUID(job_id), self.settings, deps)
+
+    def upload(self, *files: tuple[str, bytes, str]):
+        return self.client.post("/api/v1/documents", files=[("files", f) for f in files])
+
+
+@pytest.fixture
+def api(migrated_session: Session, tmp_path) -> Iterator[ApiHarness]:
+    from fastapi.testclient import TestClient
+    from sqlalchemy.orm import sessionmaker
+
+    from app.api.deps import get_dispatcher
+    from app.core.config import Settings
+    from app.core.db import get_db
+    from app.main import create_app
+
+    settings = Settings(
+        upload_dir=str(tmp_path / "uploads"),
+        max_upload_mb=1,
+        max_files_per_upload=3,
+        job_max_attempts=2,
+        cors_origins=["http://localhost:3000"],
+    )
+    factory = sessionmaker(bind=migrated_session.get_bind(), expire_on_commit=False)
+    dispatched: list[str] = []
+
+    def db():
+        s = factory()
+        try:
+            yield s
+        finally:
+            s.close()
+
+    def dispatcher(job_id: str) -> str:
+        dispatched.append(job_id)
+        return f"test-{len(dispatched)}"
+
+    app = create_app(settings)
+    app.dependency_overrides[get_db] = db
+    app.dependency_overrides[get_settings] = lambda: settings
+    app.dependency_overrides[get_dispatcher] = lambda: dispatcher
+    with TestClient(app, raise_server_exceptions=False) as client:
+        yield ApiHarness(factory, settings, client, dispatched)
