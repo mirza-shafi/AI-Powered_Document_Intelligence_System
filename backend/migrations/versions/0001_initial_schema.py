@@ -1,7 +1,7 @@
 """Initial schema: pgvector extension, 11 tables, constraints, full-text and vector indexes.
 
 Revision ID: 0001
-Revises: 
+Revises:
 Create Date: 2026-12-14 07:45:32.645160
 """
 from collections.abc import Sequence
