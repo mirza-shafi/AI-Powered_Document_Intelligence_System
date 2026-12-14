@@ -1,0 +1,175 @@
+# Short explicit project name: containers, volumes and networks are prefixed "docintel-"
+# instead of the long repo folder name. Override with COMPOSE_PROJECT_NAME if needed.
+name: docintel
+
+x-backend-build: &backend-build
+  context: ./backend
+  target: runtime
+  args:
+    APP_UID: ${APP_UID:-1000}
+    APP_GID: ${APP_GID:-1000}
+
+# Only what the Python services need; GROQ_API_KEY never reaches db, valkey or frontend.
+x-backend-env: &backend-env
+  APP_ENV: ${APP_ENV:-development}
+  LOG_LEVEL: ${LOG_LEVEL:-INFO}
+  CORS_ORIGINS: ${CORS_ORIGINS:-["http://localhost:3000","http://127.0.0.1:3000"]}
+  # Password must be URL-safe (letters, digits, - _ .) because it is embedded in this URL.
+  DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-docintel}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db:5432/${POSTGRES_DB:-docintel}
+  VALKEY_URL: redis://valkey:6379/0
+  CELERY_BROKER_URL: redis://valkey:6379/0
+  CELERY_RESULT_BACKEND: redis://valkey:6379/1
+  WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-2}
+  GROQ_API_KEY: ${GROQ_API_KEY:-}
+  GROQ_MODEL: ${GROQ_MODEL:-openai/gpt-oss-120b}
+  LLM_TIMEOUT_SECONDS: ${LLM_TIMEOUT_SECONDS:-60}
+  LLM_MAX_RETRIES: ${LLM_MAX_RETRIES:-3}
+  OCR_ENGINE: ${OCR_ENGINE:-rapidocr}
+  EMBEDDING_MODEL: ${EMBEDDING_MODEL:-sentence-transformers/all-MiniLM-L6-v2}
+  MODEL_CACHE_DIR: /models
+  UPLOAD_DIR: /app/storage/uploads
+  MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-100}
+  PDF_BATCH_SIZE: ${PDF_BATCH_SIZE:-20}
+  VALIDATION_ROUNDING_TOLERANCE: ${VALIDATION_ROUNDING_TOLERANCE:-0.01}
+  VERIFY_WEIGHT_INVOICE_NUMBER: ${VERIFY_WEIGHT_INVOICE_NUMBER:-0.5}
+  VERIFY_WEIGHT_SUPPLIER: ${VERIFY_WEIGHT_SUPPLIER:-0.2}
+  VERIFY_WEIGHT_DATE: ${VERIFY_WEIGHT_DATE:-0.1}
+  VERIFY_WEIGHT_TOTAL: ${VERIFY_WEIGHT_TOTAL:-0.2}
+  VERIFY_DATE_WINDOW_DAYS: ${VERIFY_DATE_WINDOW_DAYS:-3}
+  VERIFY_AUTO_MATCH_THRESHOLD: ${VERIFY_AUTO_MATCH_THRESHOLD:-0.85}
+  VERIFY_REVIEW_THRESHOLD: ${VERIFY_REVIEW_THRESHOLD:-0.6}
+
+x-backend-volumes: &backend-volumes
+  - ./storage:/app/storage          # uploads: bind mount shared by backend and worker
+  - model_cache:/models             # embedding / OCR weights, downloaded once
+
+services:
+  db:
+    image: pgvector/pgvector:0.8.1-pg17-bookworm
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-docintel}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-docintel}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    networks: [data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+  valkey:
+    image: valkey/valkey:8.1.4-alpine3.22
+    command: ["valkey-server", "--appendonly", "yes"]
+    volumes:
+      - valkey_data:/data
+    networks: [data]
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  # The single, explicit migration step. backend and worker wait for it to exit 0.
+  migrate:
+    image: docintel-backend:local
+    build: *backend-build
+    command: ["alembic", "upgrade", "head"]
+    environment: *backend-env
+    networks: [data]
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: "no"
+
+  backend:
+    image: docintel-backend:local
+    build: *backend-build
+    environment: *backend-env
+    volumes: *backend-volumes
+    ports:
+      - "${BIND_HOST:-127.0.0.1}:${BACKEND_PORT:-8000}:8000"
+    networks: [data, app]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      valkey:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3).status == 200 else 1)"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+    restart: unless-stopped
+
+  worker:
+    image: docintel-backend:local
+    build: *backend-build
+    command: ["sh", "-c", "exec celery -A app.workers.celery_app worker --loglevel=INFO --concurrency=$${WORKER_CONCURRENCY}"]
+    environment: *backend-env
+    volumes: *backend-volumes
+    networks: [data, app]   # app network gives outbound access for the Groq API
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      valkey:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "celery -A app.workers.celery_app inspect ping -d celery@$$HOSTNAME --timeout 5 >/dev/null"]
+      interval: 30s
+      timeout: 15s
+      retries: 5
+      start_period: 30s
+    restart: unless-stopped
+
+  frontend:
+    image: docintel-frontend:local
+    build:
+      context: ./frontend
+      args:
+        # Baked into the browser bundle: the URL the *browser* uses, so a host URL.
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8000}
+    ports:
+      - "${BIND_HOST:-127.0.0.1}:${FRONTEND_PORT:-3000}:3000"
+    networks: [app]
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  # Test runner (not started by `up`): docker compose --profile test run --rm tests
+  tests:
+    image: docintel-backend:dev
+    build:
+      <<: *backend-build
+      target: dev
+    environment:
+      <<: *backend-env
+      APP_ENV: test
+    volumes: *backend-volumes
+    networks: [data, app]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      valkey:
+        condition: service_healthy
+    profiles: [test]
+
+networks:
+  data:
+    internal: true   # db and valkey: no published ports, no outbound access
+  app: {}
+
+volumes:
+  pgdata:
+  valkey_data:
+  model_cache:
