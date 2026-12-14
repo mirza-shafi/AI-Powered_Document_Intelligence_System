@@ -20,6 +20,7 @@ from app.services.validation.rules import (
 )
 
 MAX_DUPLICATES_REPORTED = 5
+SPREADSHEET_TYPES = ("xlsx", "xls", "csv")
 
 
 @dataclass(slots=True)
@@ -73,9 +74,17 @@ def find_earlier_duplicates(session: Session, invoice: Invoice) -> list[Duplicat
 
     Only the later copy is flagged, so the original is not marked as a duplicate of its own copy.
     Ordering: (created_at, sequence_in_document, id) gives a stable order inside one transaction too.
+    Documents (PDF, images) are compared with documents, spreadsheet rows with spreadsheet rows: a ledger
+    row that records a PDF invoice is not a second submission. That pairing is cross-verification's job.
     """
     if not invoice.duplicate_key:
         return []
+    file_type = session.scalar(select(Document.file_type).where(Document.id == invoice.document_id))
+    same_kind = (
+        Document.file_type.in_(SPREADSHEET_TYPES)
+        if file_type in SPREADSHEET_TYPES
+        else Document.file_type.not_in(SPREADSHEET_TYPES)
+    )
     earlier = or_(
         Invoice.created_at < invoice.created_at,
         and_(
@@ -89,7 +98,7 @@ def find_earlier_duplicates(session: Session, invoice: Invoice) -> list[Duplicat
     rows = session.execute(
         select(Invoice.id, Invoice.document_id, Document.original_filename)
         .join(Document, Document.id == Invoice.document_id)
-        .where(Invoice.duplicate_key == invoice.duplicate_key, Invoice.id != invoice.id, earlier)
+        .where(Invoice.duplicate_key == invoice.duplicate_key, Invoice.id != invoice.id, earlier, same_kind)
         .order_by(Invoice.created_at, Invoice.sequence_in_document)
         .limit(MAX_DUPLICATES_REPORTED)
     )
