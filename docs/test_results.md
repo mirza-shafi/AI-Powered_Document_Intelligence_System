@@ -1,6 +1,96 @@
 # Test results
 
-Raw output of commands run during Phases 1 to 4 on 2026-12-14 (macOS arm64 host, Docker Desktop Linux arm64 VM). The newest phase comes first; earlier records follow unchanged. Output is pasted as captured; ANSI colour codes were stripped, and long outputs are trimmed where marked. Mocked (`unit`) and real-service (`e2e`) results are reported separately.
+Raw output of commands run during Phases 1 to 5 on 2026-12-14 (macOS arm64 host, Docker Desktop Linux arm64 VM). The newest phase comes first; earlier records follow unchanged. Output is pasted as captured; ANSI colour codes were stripped, and long outputs are trimmed where marked. Mocked (`unit`) and real-service (`e2e`) results are reported separately.
+
+## Phase 5 (2026-12-14)
+
+Synthetic dataset, end-to-end evaluation and the 1,000-page benchmark. Same host and Docker VM. All commands below ran in this session; output is pasted as captured. The Groq key was never printed. Metrics and their meaning: `evaluation_report.md`; raw results: `docs/evaluation/`.
+
+### Phase 5 summary
+
+| Check | Result |
+|---|---|
+| `pytest -q` (all, rebuilt `docintel-backend:dev` image, no source mounts) | 293 passed in 90.63s (0:01:30) |
+| `pytest -m unit` | 240 passed, 53 deselected |
+| `pytest -m e2e` | 53 passed, 240 deselected |
+| `pytest scripts/tests` (scoring formulas, generator determinism; scripts mounted) | 15 passed |
+| `ruff check` and `ruff format --check` over `app tests migrations scripts` | All checks passed; 121 files already formatted |
+| Frontend `npm run lint`, `typecheck`, `check:api`, `npm test` (host, Node 25.2.0; no frontend change this phase) | all passed; `API types up to date`; 12 passed |
+| `docker compose --profile test build backend tests` + `up -d` | built; migrate exited 0 at revision 0002; all services healthy |
+| Evaluation run (HTTP upload of 27 files, real worker, real Groq) | all 27 documents finished; results below |
+| 1,000-page benchmark (disposable database, LLM off, then 15 Groq units) | 656.7 s, peak RSS 1,532 MB; 15 units at 4.63 per minute |
+
+New tests this phase: `scripts/tests/test_evallib.py` (15), `test_truncated_pdf_is_reported_as_repaired` (unit), `test_repaired_pdf_is_sent_to_review_with_reason` and `test_reprocess_after_verification_keeps_results` (e2e).
+
+### Bug found by the evaluation: reprocessing a verified document
+
+The first evaluation run crashed in its own cleanup with `CheckViolation ... ck_verification_results_has_side`. The same constraint broke reprocessing. Reproduced first with a new e2e test, before any fix:
+
+```
+>       assert api.run(r.json()["id"], embedder=HashEmbedder()).status == "requires_review"
+E       AssertionError: assert 'failed' == 'requires_review'
+E         + failed
+tests/e2e/test_search_verification.py:294: AssertionError
+psycopg.errors.CheckViolation: new row for relation "verification_results" violates check constraint "ck_verification_results_has_side"
+```
+
+After migration 0002, `test_migration_cycle.py`, `test_search_verification.py` and `test_database.py` gave `1 failed, 22 passed`. The failure was `test_database_is_at_migration_head` (`assert '0001' == '0002'`): the main database was still at 0001. `alembic upgrade head` on it printed `Running upgrade 0001 -> 0002`. The next test-container start failed (`service "migrate" didn't complete successfully: exit 255`) because the old image did not know revision 0002; after rebuilding the images the full suite passed (293).
+
+### Evaluation run
+
+Upload and processing (first run; the scoring results were lost when its cleanup hit the bug above, so the same stored documents were then re-scored with `--rescore`, without new Groq calls):
+
+```
+[11:34:33] uploading 27 files
+[11:34:37] 0/27 documents finished
+[11:35:38] 6/27 documents finished
+[11:36:38] 9/27 documents finished
+[11:37:38] 13/27 documents finished
+[11:38:41] 14/27 documents finished
+[11:39:43] 18/27 documents finished
+[11:40:46] 19/27 documents finished
+[11:41:48] 21/27 documents finished
+[11:42:49] 26/27 documents finished
+[11:42:58] all documents finished in 505.2s
+[SQL: DELETE FROM documents WHERE id = %(d)s]
+[parameters: {'d': 'b257aead-f472-4781-9b29-8d2773194f4d'}]
+```
+
+Final re-score with cleanup:
+
+```
+[11:50:31] 27/27 documents finished
+[11:50:34] all documents finished
+[11:50:35] full results -> docs/evaluation/results.json
+[11:50:36] cleanup: deleted 27 documents, 0 left
+```
+
+Database afterwards: `documents 0`, `verification_runs 0`, `document_embeddings 0`; no files under `storage/uploads`.
+
+### Benchmark run
+
+```
+[11:52:51] benchmark database ready; processing large_1000.pdf
+[11:53:11] models loaded in 18.7s (not part of the timed run)
+[12:04:08] pipeline: 1000 pages in 656.67s, peak RSS 1532.2 MB
+[12:04:08] boundaries: precision 0.989 recall 0.9945
+[12:04:12] unit pages 1-1: 2.8s
+[12:04:15] unit pages 2-2: 2.3s
+[12:04:17] unit pages 3-3: 2.7s
+[12:04:20] unit pages 4-5: 2.5s
+[12:04:22] unit pages 6-6: 2.3s
+[12:05:17] unit pages 7-9: 55.4s
+[12:05:20] unit pages 10-10: 2.5s
+[12:05:23] unit pages 11-11: 2.7s
+[12:05:25] unit pages 12-12: 2.4s
+[12:06:18] unit pages 13-14: 53.0s
+[12:06:21] unit pages 15-16: 3.2s
+[12:06:24] unit pages 17-18: 2.7s
+[12:06:26] unit pages 19-19: 2.3s
+[12:06:29] unit pages 20-21: 3.2s
+[12:07:24] unit pages 22-22: 54.6s
+[12:07:24] results -> docs/evaluation/benchmark_1000.json
+```
 
 ## Phase 4 (2026-12-14)
 

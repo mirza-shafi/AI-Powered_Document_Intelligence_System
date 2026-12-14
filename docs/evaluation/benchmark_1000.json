@@ -1,0 +1,242 @@
+{
+ "file": "large_1000.pdf",
+ "seed": 20261214,
+ "truth_invoices": 725,
+ "truth_scanned_pages": 128,
+ "run_at": "2026-12-14T12:07:24",
+ "settings": {
+  "pdf_batch_size": 20,
+  "ocr_render_dpi": 200,
+  "embedding_batch_size": 32,
+  "chunk_size_chars": 800,
+  "llm_max_input_chars": 12000
+ },
+ "pipeline": {
+  "status": "requires_review",
+  "outcome": "requires_review",
+  "file_mb": 9.5,
+  "wall_s": 656.67,
+  "upload_and_store_s": 0.18,
+  "pages": 1000,
+  "s_per_page": 0.6567,
+  "stages_s": {
+   "extract_text": 630.13,
+   "extract_invoices": 0.14,
+   "validate": 0.08,
+   "index": 26.12
+  },
+  "pages_by_method": {
+   "ocr": {
+    "pages": 128,
+    "mean_ocr_confidence": 0.9914,
+    "page_time_s": 621.3
+   },
+   "digital": {
+    "pages": 872,
+    "mean_ocr_confidence": null,
+    "page_time_s": 4.7
+   }
+  },
+  "failed_pages": 0,
+  "invoice_rows_stored": 0,
+  "embedded_chunks": 1000,
+  "rss_baseline_mb": 675.0,
+  "rss_peak_mb": 1532.2,
+  "rss_peak_minus_baseline_mb": 857.2,
+  "rss_samples": 3212
+ },
+ "boundaries": {
+  "precision": 0.989,
+  "recall": 0.9945,
+  "f1": 0.9917,
+  "tp": 721,
+  "predicted": 729,
+  "true": 725,
+  "detect_s": 0.02,
+  "ambiguous_units": 4,
+  "scanned_invoices_found": "84/88"
+ },
+ "llm": {
+  "units": 15,
+  "elapsed_s": 194.4,
+  "units_per_minute": 4.63,
+  "requests": 15,
+  "tokens_in": 19116,
+  "tokens_out": 16092,
+  "retries": 0,
+  "rate_limited_429": 0,
+  "json_repairs": 0,
+  "failed_units": [],
+  "field_accuracy_overall": 1.0,
+  "field_accuracy_per_field": {
+   "invoice_number": 1.0,
+   "invoice_date": 1.0,
+   "supplier_name": 1.0,
+   "customer_name": 1.0,
+   "subtotal": 1.0,
+   "tax": 1.0,
+   "total": 1.0,
+   "currency": 1.0
+  },
+  "line_items": {
+   "precision": 1.0,
+   "recall": 1.0,
+   "f1": 1.0,
+   "tp": 70,
+   "predicted": 70,
+   "true": 70
+  },
+  "per_unit": [
+   {
+    "pages": [
+     1,
+     1
+    ],
+    "s": 2.8,
+    "requests": 1,
+    "rate_limited": 0,
+    "retries": 0
+   },
+   {
+    "pages": [
+     2,
+     2
+    ],
+    "s": 2.29,
+    "requests": 1,
+    "rate_limited": 0,
+    "retries": 0
+   },
+   {
+    "pages": [
+     3,
+     3
+    ],
+    "s": 2.67,
+    "requests": 1,
+    "rate_limited": 0,
+    "retries": 0
+   },
+   {
+    "pages": [
+     4,
+     5
+    ],
+    "s": 2.5,
+    "requests": 1,
+    "rate_limited": 0,
+    "retries": 0
+   },
+   {
+    "pages": [
+     6,
+     6
+    ],
+    "s": 2.28,
+    "requests": 1,
+    "rate_limited": 0,
+    "retries": 0
+   },
+   {
+    "pages": [
+     7,
+     9
+    ],
+    "s": 55.44,
+    "requests": 1,
+    "rate_limited": 0,
+    "retries": 0
+   },
+   {
+    "pages": [
+     10,
+     10
+    ],
+    "s": 2.46,
+    "requests": 1,
+    "rate_limited": 0,
+    "retries": 0
+   },
+   {
+    "pages": [
+     11,
+     11
+    ],
+    "s": 2.72,
+    "requests": 1,
+    "rate_limited": 0,
+    "retries": 0
+   },
+   {
+    "pages": [
+     12,
+     12
+    ],
+    "s": 2.36,
+    "requests": 1,
+    "rate_limited": 0,
+    "retries": 0
+   },
+   {
+    "pages": [
+     13,
+     14
+    ],
+    "s": 52.96,
+    "requests": 1,
+    "rate_limited": 0,
+    "retries": 0
+   },
+   {
+    "pages": [
+     15,
+     16
+    ],
+    "s": 3.22,
+    "requests": 1,
+    "rate_limited": 0,
+    "retries": 0
+   },
+   {
+    "pages": [
+     17,
+     18
+    ],
+    "s": 2.72,
+    "requests": 1,
+    "rate_limited": 0,
+    "retries": 0
+   },
+   {
+    "pages": [
+     19,
+     19
+    ],
+    "s": 2.29,
+    "requests": 1,
+    "rate_limited": 0,
+    "retries": 0
+   },
+   {
+    "pages": [
+     20,
+     21
+    ],
+    "s": 3.17,
+    "requests": 1,
+    "rate_limited": 0,
+    "retries": 0
+   },
+   {
+    "pages": [
+     22,
+     22
+    ],
+    "s": 54.56,
+    "requests": 1,
+    "rate_limited": 0,
+    "retries": 0
+   }
+  ]
+ }
+}

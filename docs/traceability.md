@@ -2,7 +2,7 @@
 
 Sources: **PDF** = the assessment brief (Task n, Deliverable n, or Scenario). **RULES** = `CLAUDE.md`. Statuses: Not done, Partial, Done-unverified, Done-verified. A status changes only when something was implemented, and Done-verified only when a test or command was observed passing (see `test_results.md`).
 
-Status after Phase 4 (123 requirements): 97 Done-verified, 7 Done-unverified, 8 Partial, 11 Not done. (After Phase 3: 80, 2, 18, 23. After Phase 2: 55, 3, 27, 38. After Phase 1: 23, 3, 39, 58.)
+Status after Phase 5 (123 requirements): 106 Done-verified, 8 Done-unverified, 5 Partial, 4 Not done. (After Phase 4: 97, 7, 8, 11. After Phase 3: 80, 2, 18, 23. After Phase 2: 55, 3, 27, 38. After Phase 1: 23, 3, 39, 58.)
 
 ## Document processing (DOC)
 
@@ -13,7 +13,7 @@ Status after Phase 4 (123 requirements): 97 Done-verified, 7 Done-unverified, 8 
 | DOC-03 | RULES | Validate extension, MIME, magic bytes; configurable max size | 2 | Done-verified | `services/document_processing/file_validation.py`; `MAX_UPLOAD_MB` | `test_file_validation.py` (33 cases) | |
 | DOC-04 | RULES | Sanitize filenames; server-generated storage paths; SHA-256 on upload | 2 | Done-verified | `services/document_processing/file_validation.py`, `repositories/documents.py` | `test_file_validation.py`, `test_duplicate_upload_is_linked` | |
 | DOC-05 | PDF T1 | Extract text from digital PDFs | 2 | Done-verified | `services/document_processing/pdf.py` | `test_digital_pages_are_not_ocred`, `test_hybrid_pdf_pages_persisted_and_searchable` | |
-| DOC-06 | PDF T1, RULES | Multi-page PDFs page by page with bounded memory (~1,000 pages, batch size) | 2 | Partial | `services/document_processing/pdf.py` (reopen per `PDF_BATCH_SIZE`, `store_shrink`), `service.py` (batched commits) | `test_batches_cover_every_page_once`, `test_page_limit` | 1,000-page memory/time benchmark NOT RUN (Phase 5) |
+| DOC-06 | PDF T1, RULES | Multi-page PDFs page by page with bounded memory (~1,000 pages, batch size) | 2 → 5 | Done-verified | `services/document_processing/pdf.py` (reopen per `PDF_BATCH_SIZE`, `store_shrink`), `service.py` (batched commits), `scripts/benchmark_large_pdf.py` | `test_batches_cover_every_page_once`, `test_page_limit`; 1,000-page benchmark: 656.7 s, peak RSS 1,532 MB, 0 failed pages | Invoice stage loads all page text at once (small); memory measured at 40 and 1,000 pages only |
 | DOC-07 | RULES | Per-page digital vs OCR heuristic; hybrid PDFs; don't OCR pages with usable text | 2 | Done-verified | `services/document_processing/pdf.py` (`choose_method`), ADR-020 | `test_choose_method_heuristic` (6), `test_hybrid_pdf_ocrs_only_scanned_pages`, e2e hybrid test | Thresholds not tuned on labelled data |
 | DOC-08 | PDF T1 | OCR for scanned documents and images | 2 | Done-verified | `services/document_processing/rapidocr_engine.py`, `images.py`, `pdf.py` | `test_ocr_images.py` (real RapidOCR), e2e hybrid PDF | |
 | DOC-09 | PDF T1, RULES | Poor image quality: grayscale, deskew, denoise, contrast, upscale | 2 | Done-verified | `services/document_processing/preprocess.py`, ADR-021 | `test_estimate_skew_recovers_rotation` (5), `test_rapidocr_on_skewed_noisy_jpeg`, `test_low_resolution_input_is_upscaled` | Deskew range ±10° |
@@ -27,7 +27,7 @@ Status after Phase 4 (123 requirements): 97 Done-verified, 7 Done-unverified, 8 
 
 | Requirement ID | Source | Requirement | Implementation Phase | Status | Source Files | Tests | Known Limitations |
 |---|---|---|---|---|---|---|---|
-| EXT-01 | PDF T2 | Extract invoice no., date, supplier, customer, subtotal, tax, total, currency, line items | 2 | Done-verified | `services/extraction/extractor.py`, `column_mapping.py`, `repositories/invoices.py` | `test_multi_invoice_hybrid_pdf_end_to_end` (real Groq), `test_extractor.py`, `test_column_mapping.py` | Accuracy on a labelled set NOT RUN (Phase 5) |
+| EXT-01 | PDF T2 | Extract invoice no., date, supplier, customer, subtotal, tax, total, currency, line items | 2 | Done-verified | `services/extraction/extractor.py`, `column_mapping.py`, `repositories/invoices.py` | `test_multi_invoice_hybrid_pdf_end_to_end` (real Groq), `test_extractor.py`, `test_column_mapping.py`; evaluation: field accuracy 0.9975, line items F1 1.0 on 51 invoices | Synthetic layouts only |
 | EXT-02 | PDF T2, RULES | Structured JSON validated with Pydantic | 2 | Done-verified | `services/extraction/schemas.py` (`LlmInvoice`, `INVOICE_JSON_SCHEMA`) | `test_schema_and_pydantic_model_agree`, real-Groq e2e | |
 | EXT-03 | PDF T2, RULES | Missing or uncertain values are null, never invented | 2 | Done-verified | `services/extraction/grounding.py`, `extractor.py`, ADR-024 | `test_invented_values_are_removed_by_grounding`, `test_missing_values_stay_null_and_flag_review`, `test_ambiguous_date_not_guessed` | Grounding checks presence, not position |
 | EXT-04 | RULES | Groq SDK behind `LLMProvider`; model, timeout, retries from env | 2 | Done-verified | `services/extraction/llm.py`, `core/config.py` | `test_llm_provider.py` (20), real-Groq e2e | |
@@ -37,7 +37,7 @@ Status after Phase 4 (123 requirements): 97 Done-verified, 7 Done-unverified, 8 
 | EXT-08 | RULES | One invoice-level unit per LLM call, never a whole document | 2 | Done-verified | `services/extraction/extractor.py`, `service.py` | `test_llm_fallback_resolves_only_ambiguous_group` (page 3 never sent), e2e request count | |
 | EXT-09 | RULES | Source evidence (page + snippet) per field | 2 | Done-verified | `services/extraction/extractor.py`, `grounding.py`, `column_mapping.py`; `invoices.field_evidence` | `test_happy_path_normalises_types`, `test_workbook_pages_and_mapped_invoices_persisted` | Snippets not found on the cited page are dropped |
 | EXT-10 | RULES | Spreadsheets: header-synonym column mapping first, LLM only if mapping fails | 2 | Done-verified | `services/extraction/column_mapping.py`, `service.py`, ADR-025 | `test_column_mapping.py` (9), e2e workbook test | LLM fallback treats an unmapped sheet as one invoice |
-| EXT-11 | RULES | Bounded retries, backoff + jitter, 429 retry-after, timeouts, one JSON repair retry | 2 | Done-verified | `services/extraction/llm.py`, `extractor.py`, ADR-014 | `test_llm_provider.py`, `test_one_repair_retry_on_malformed_json` | Real 429 not observed (fake client only) |
+| EXT-11 | RULES | Bounded retries, backoff + jitter, 429 retry-after, timeouts, one JSON repair retry | 2 | Done-verified | `services/extraction/llm.py`, `extractor.py`, ADR-014 | `test_llm_provider.py`, `test_one_repair_retry_on_malformed_json`; evaluation run: 10 real 429s, all recovered | Token-window state is per job and per process, so concurrent jobs still hit 429s |
 | EXT-12 | RULES | Track tokens and request counts per job | 2–3 | Done-verified | `services/pipeline.py` (`_record_usage`), `processing_jobs.llm_*`, `GET /stats` | `test_pdf_with_llm_completes_and_records_usage`; live run (1 request, 1,201 in / 751 out) |  |
 | EXT-13 | RULES | Cache by hash(input + prompt version + model) | 2 | Done-verified | `services/extraction/cache.py` (Valkey) | `test_cache_hit_skips_provider`, `test_only_validated_output_is_cached`, real-Groq e2e (0 requests on re-run) | |
 | EXT-14 | RULES | Prompt-injection defense (delimited data, untrusted-data system prompt, schema output) + tests | 2 | Done-verified | `prompts/invoice_extraction.py`, `services/extraction/grounding.py`, ADR-026 | `test_document_cannot_break_out_of_data_block`, `test_injected_values_not_in_source_are_dropped`, `test_prompt_injection_in_document_is_ignored` (real Groq) | Grounding cannot catch values printed by the injection itself |
@@ -140,21 +140,21 @@ Status after Phase 4 (123 requirements): 97 Done-verified, 7 Done-unverified, 8 
 
 | Requirement ID | Source | Requirement | Implementation Phase | Status | Source Files | Tests | Known Limitations |
 |---|---|---|---|---|---|---|---|
-| TST-01 | RULES | pytest with `unit` and `e2e` markers matching folders; real Postgres, never SQLite | 1 | Done-verified | `pytest.ini`, `tests/` | `pytest -m unit` 212 passed; `-m e2e` 37 passed |  |
+| TST-01 | RULES | pytest with `unit` and `e2e` markers matching folders; real Postgres, never SQLite | 1 | Done-verified | `pytest.ini`, `tests/`, `scripts/tests/` | `pytest -m unit` 240 passed; `-m e2e` 53 passed; `scripts/tests` 15 passed |  |
 | TST-02 | PDF T7 | Tests: document processing | 2 | Done-verified | `tests/unit/test_file_validation.py`, `test_pdf_processing.py`, `tests/e2e/test_processing_pipeline.py` | 51 passed | |
 | TST-03 | PDF T7 | Tests: OCR | 2 | Done-verified | `tests/unit/test_ocr_images.py` | 12 passed (real RapidOCR) | |
 | TST-04 | PDF T7 | Tests: spreadsheet parsing | 2 | Done-verified | `tests/unit/test_spreadsheet_parsing.py`, `test_column_mapping.py` | 27 passed | |
 | TST-05 | PDF T7 | Tests: AI extraction (incl. prompt injection) | 2 | Done-verified | `tests/unit/test_extractor.py`, `test_llm_provider.py`, `test_boundaries.py`, `test_normalize.py`; `tests/e2e/test_groq_extraction.py` | 85 passed (2 against real Groq) | |
 | TST-06 | PDF T7 | Tests: validation | 3 | Done-verified | `tests/unit/test_validation_rules.py`, `tests/e2e/test_api_jobs.py` | 26 unit + e2e validation, duplicate and correction tests |  |
-| TST-07 | PDF T7 | Tests: API endpoints | 1 → 3 | Done-verified | `tests/unit/test_app.py`, `tests/e2e/test_api_jobs.py`, `test_search_verification.py`, `test_services.py` | 290 backend tests passed |  |
+| TST-07 | PDF T7 | Tests: API endpoints | 1 → 3 | Done-verified | `tests/unit/test_app.py`, `tests/e2e/test_api_jobs.py`, `test_search_verification.py`, `test_services.py` | 293 backend tests passed |  |
 | TST-08 | PDF T7 | Tests: failure scenarios | 1 → 3 | Done-verified | readiness 503, generic 500, CHECK rejections; corrupt/encrypted/oversized files; OCR page failure; LLM timeouts, 429, bad output; API 404/409/411/413/422; stuck jobs; broker and DB outages | 249 passed |  |
 | TST-09 | RULES | Frontend tests for upload, correction and search flows | 2–4 | Done-verified | `frontend/tests/` (upload, correction, search) | 12 tests passed (Node 25.2.0 host, Node 22.21.1 image) |  |
-| TST-10 | RULES | Seeded synthetic dataset with ground truth (layouts, scanned, errors, duplicates, multi-invoice, mismatches) | 5 | Not done | | | |
-| PERF-01 | PDF T7 | Measured extraction accuracy (field-level, line-item P/R/F1) | 5 | Not done | `docs/evaluation_report.md` (formulas) | | NOT RUN |
-| PERF-02 | PDF T7 | Processing time; average time per page | 5 | Not done | | | NOT RUN |
-| PERF-03 | PDF T7 | Document success rate and failure rate | 5 | Not done | | | NOT RUN |
-| PERF-04 | RULES | Validation P/R; cross-verification accuracy; LLM usage stats | 5 | Not done | | | NOT RUN |
-| PERF-05 | RULES | ~1,000-page benchmark: time and peak memory (non-LLM); measured LLM throughput | 5 | Not done | | | NOT RUN |
+| TST-10 | RULES | Seeded synthetic dataset with ground truth (layouts, scanned, errors, duplicates, multi-invoice, mismatches) | 5 | Done-verified | `scripts/generate_dataset.py`, `scripts/evallib/synth.py`, ADR-046 | `test_generator_is_deterministic_and_complete`, `test_injected_defects_produce_expected_findings` | Three synthetic layouts; cleaner than real invoices |
+| PERF-01 | PDF T7 | Measured extraction accuracy (field-level, line-item P/R/F1) | 5 | Done-verified | `scripts/evaluate.py`, `scripts/evallib/metrics.py`, `docs/evaluation_report.md` | Evaluation run: fields 0.9975 (407/408), line items P/R/F1 1.0 (148/148) | 51 synthetic invoices, one run |
+| PERF-02 | PDF T7 | Processing time; average time per page | 5 | Done-verified | `docs/evaluation_report.md`, `docs/evaluation/results.json`, `benchmark_1000.json` | Labelled run: 19.9 s/page (mostly LLM and rate-limit wait); benchmark without LLM: 0.657 s/page | Machine- and quota-dependent |
+| PERF-03 | PDF T7 | Document success rate and failure rate | 5 | Done-verified | `docs/evaluation_report.md` | Success 0.963 (26/27), failure 0.037 (the password-protected file, as intended) | Damaged PDF ran before its review-reason fix |
+| PERF-04 | RULES | Validation P/R; cross-verification accuracy; LLM usage stats | 5 | Done-verified | `docs/evaluation_report.md` | Validation P 0.778, R 1.0; verification 19/19, discrepancy recall 4/4; 51 requests, 50,758 / 39,409 tokens, 10 x 429 | All 4 validation FPs come from the damaged file's partial invoice |
+| PERF-05 | RULES | ~1,000-page benchmark: time and peak memory (non-LLM); measured LLM throughput | 5 | Done-verified | `scripts/benchmark_large_pdf.py`, ADR-048 | 1,000 pages in 656.7 s, peak RSS 1,532 MB, boundaries P 0.989 R 0.9945; Groq 4.63 units/min on 15 units, 0 x 429 | In-process, not via HTTP/Celery; LLM on 15 of 725 units only, not extrapolated |
 | PERF-06 | PDF | Smooth performance, speed, scalability, reliability | all | Not done | | | Judged at the end |
 
 ## Deliverables (DEL)
@@ -166,8 +166,8 @@ Status after Phase 4 (123 requirements): 97 Done-verified, 7 Done-unverified, 8 
 | DEL-03 | PDF D3 | Architecture diagram and database schema | 1 | Done-verified | `docs/architecture.md`, `docs/database_schema.md` | Mermaid CLI renders all 6 diagrams | Future parts marked [planned] |
 | DEL-04 | PDF D4 | Working backend API and frontend | 1 → 4 | Partial | `backend/`, `frontend/` | 290 backend + 12 frontend tests; live run through the stack | Not checked by hand in a browser |
 | DEL-05 | PDF D5 | PDF, image, Excel and CSV pipelines | 2–3 | Done-verified | `services/document_processing/`, `services/extraction/`, `services/pipeline.py` | Phase 2 service tests per format; job pipeline e2e for CSV and PDF; live run | Images and XLSX run through the same job code but have no separate job-level test |
-| DEL-06 | PDF D6 | Automated tests and test results | 1+ | Partial | `backend/tests`, `frontend/tests`, `docs/test_results.md` | 290 + 12 passed | Evaluation and benchmark are Phase 5 |
-| DEL-07 | PDF D7 | Evaluation report with measured metrics | 5 | Not done | `docs/evaluation_report.md` | | NOT RUN: Phase 1 foundation only |
+| DEL-06 | PDF D6 | Automated tests and test results | 1+ | Done-verified | `backend/tests`, `scripts/tests`, `frontend/tests`, `docs/test_results.md` | 293 + 15 + 12 passed |  |
+| DEL-07 | PDF D7 | Evaluation report with measured metrics | 5 | Done-verified | `docs/evaluation_report.md`, `docs/evaluation/*.json` | Evaluation and benchmark runs on 2026-12-14 | Synthetic data only |
 | DEL-08 | PDF D8 | Recorded walkthrough | 5 | Not done | `docs/demo_script.md` | | Human task; no video exists |
 | DEL-09 | PDF D9 | AI prompts and AI-assistance disclosure | 1+ | Partial | `docs/ai_prompts.md`, `docs/ai_disclosure.md` | | Human verification pending |
 
@@ -179,5 +179,5 @@ Status after Phase 4 (123 requirements): 97 Done-verified, 7 Done-unverified, 8 
 | DEL-11 | RULES | Runs on macOS Apple Silicon and Linux | 1 | Partial | env report | macOS arm64 + Linux arm64 verified | Linux amd64 unverified |
 | DEL-12 | RULES | Versions pinned after verifying compatibility; only the selected OCR engine in requirements | 1 | Done-verified | `requirements.in/.txt` | env report §2–3 | |
 | DEL-13 | RULES | Decisions recorded with alternatives, trade-offs, verification | 1+ | Done-verified | `docs/decisions.md` | n/a (document) | |
-| DEL-14 | RULES | Docs set (architecture, schema, API, evaluation, test results, prompts, disclosure, demo, decisions, environment, traceability) | 1 | Partial | `docs/` | | Future-phase docs are structure only |
+| DEL-14 | RULES | Docs set (architecture, schema, API, evaluation, test results, prompts, disclosure, demo, decisions, environment, traceability) | 1 → 5 | Done-unverified | `docs/` | | AI disclosure: human verification pending; no walkthrough video exists |
 | DEL-15 | RULES | Final audit table with statuses | 5 | Not done | | | |

@@ -13,7 +13,10 @@ No recording exists yet. The project owner records the walkthrough after the fin
 7. Cross-verification: a PDF against its spreadsheet ledger; walk through matched, needs-review and unmatched rows, the score breakdown, discrepancies and source refs.
 8. Search: a keyword query with highlights, invoice filters (supplier, date range), and a semantic query that finds a page without sharing its words.
 9. Dashboard and processing history.
-10. Show the test run and the evaluation report numbers. *(Phase 5)*
+10. Evaluation: run `scripts/generate_dataset.py`, show one generated invoice next to its ground-truth JSON, then the summary in `evaluation_report.md` (field accuracy, line items, validation, cross-verification, success rate, the 1,000-page benchmark). Point out the limits section.
+11. Show the test run (`pytest -q`, `npm test`).
+
+Tip: the uploads in steps 3 to 8 can use files from `datasets/generated/` (e.g. `march_batch.pdf` with `march_ledger.xlsx` for step 7, `digital_line_error.pdf` for step 6). Run `scripts/evaluate.py` before or after the demo, not during it: it needs an empty database.
 
 ## Recording checklist
 

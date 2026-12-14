@@ -2,7 +2,7 @@
 
 Extracts invoice data from PDFs, scans, images, Excel and CSV files, checks the arithmetic, flags records for review, cross-checks PDFs against other PDFs and spreadsheets, and makes everything searchable through a REST API and a web UI.
 
-Built for a 5-day AI Engineer assessment. **Current status: Phase 4 (cross-verification, search, web UI).** Documents are uploaded in the web UI or over HTTP and processed by the Celery worker: text extraction, invoice extraction with Groq, validation and a search index. People can review and correct invoices, search by keyword or meaning, and match invoices between two documents. The dataset, evaluation and 1,000-page benchmark come in Phase 5. See [Current status](#current-status).
+Built for a 5-day AI Engineer assessment. **Current status: Phase 5 (dataset, evaluation, 1,000-page benchmark).** Documents are uploaded in the web UI or over HTTP and processed by the Celery worker: text extraction, invoice extraction with Groq, validation and a search index. People can review and correct invoices, search by keyword or meaning, and match invoices between two documents. A seeded synthetic dataset measures accuracy end to end, and a 1,000-page benchmark measures time and memory. See [Current status](#current-status) and [docs/evaluation_report.md](docs/evaluation_report.md).
 
 ## Stack
 
@@ -158,6 +158,12 @@ npm test              # upload, correction and search flows (Vitest, jsdom; API 
 
 The frontend tests run without the backend. They stub `fetch` and check what the UI sends and shows.
 
+Evaluation-code tests (scoring formulas and the dataset generator) live in `scripts/tests/`, which is not part of the image, so mount it:
+
+```bash
+docker compose --profile test run --rm -v ./scripts:/app/scripts tests pytest -q scripts/tests
+```
+
 Latest results: [docs/test_results.md](docs/test_results.md).
 
 ## API types
@@ -178,7 +184,27 @@ cd frontend && npm run gen:api
 
 ## Dataset and evaluation
 
-Not available yet. A seeded synthetic dataset generator and the evaluation run arrive in a later phase; formulas are fixed in [docs/evaluation_report.md](docs/evaluation_report.md).
+Everything is synthetic and generated from a seed; the generated files are gitignored.
+
+```bash
+docker compose up -d
+
+# 1. generate the labelled set (27 files, 51 invoices) and the 1,000-page PDF
+docker compose --profile test run --rm -v ./scripts:/app/scripts -v ./datasets:/app/datasets \
+  tests python scripts/generate_dataset.py --benchmark-pages 1000
+
+# 2. evaluate the running stack end to end (needs GROQ_API_KEY and an empty database;
+#    uses about 40 Groq requests; deletes what it uploaded when done)
+docker compose --profile test run --rm -v ./scripts:/app/scripts -v ./datasets:/app/datasets \
+  -v ./docs:/app/docs tests python scripts/evaluate.py --out docs/evaluation/results.json
+
+# 3. 1,000-page benchmark on a throwaway database (about 11 minutes here; --llm-units 0 skips Groq)
+docker compose --profile test run --rm -v ./scripts:/app/scripts -v ./datasets:/app/datasets \
+  -v ./docs:/app/docs tests python scripts/benchmark_large_pdf.py --pages 1000 --llm-units 15 \
+  --out docs/evaluation/benchmark_1000.json
+```
+
+Latest results (2026-12-14): field accuracy 0.9975, line-item F1 1.0, validation precision 0.778 and recall 1.0, cross-verification 19 of 19, document success rate 0.963. The 1,000-page PDF took 656.7 s without the LLM (0.657 s per page, mostly OCR of 128 scanned pages) with a peak of 1,532 MB. Formulas, details and limits: [docs/evaluation_report.md](docs/evaluation_report.md).
 
 ## Current status
 
@@ -196,7 +222,7 @@ Not available yet. A seeded synthetic dataset generator and the evaluation run a
 | REST API: documents, invoices, validation errors, history, jobs, stats | Working, tested; see [docs/api_documentation.md](docs/api_documentation.md) |
 | Cross-verification (PDF to PDF, PDF to spreadsheet) with weighted scores, review band, duplicates, discrepancies and source refs | Working, tested (including a live run) |
 | Keyword search (full-text with highlights, invoice filters) and semantic search (local MiniLM, pgvector) | Working, tested (including the real model) |
-| Dataset, evaluation, 1,000-page benchmark | Not started (Phase 5) |
+| Dataset, evaluation, 1,000-page benchmark | Run; results in [docs/evaluation_report.md](docs/evaluation_report.md) |
 
 Requirement-by-requirement status: [docs/traceability.md](docs/traceability.md). Environment and dependency checks: [docs/environment_report.md](docs/environment_report.md).
 
@@ -206,8 +232,9 @@ Requirement-by-requirement status: [docs/traceability.md](docs/traceability.md).
 - OCR engine is RapidOCR. PaddleOCR crashed on Linux arm64 and has no current aarch64 wheel; see ADR-003.
 - Single host: local file storage and one PostgreSQL instance.
 - The Groq free tier limits extraction throughput (about 3 to 4 invoices per minute).
-- The 1,000-page benchmark has not been run, so memory and time on very large PDFs are not measured yet.
-- OCR and boundary rules have only been tested on synthetic documents.
+- Accuracy is measured on synthetic invoices (three layouts); real invoices will score lower. OCR and boundary rules have only been tested on synthetic documents.
+- OCR is the slow step: about 4.9 s per scanned page on this machine (128 scanned pages took 621 s of the 1,000-page run).
+- The Groq token-window state is kept per job and per worker process, so parallel jobs still get some 429s (10 in the evaluation run, all recovered).
 - Linux amd64 has not been tested.
 - The UI has not been checked by hand in a browser; it is covered by build checks, HTTP checks and tests of the upload, correction and search flows.
 - Progress is polled (every 1.5 to 2 seconds while work is running), not pushed.

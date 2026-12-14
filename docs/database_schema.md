@@ -1,6 +1,6 @@
 # Database schema
 
-PostgreSQL 17 with pgvector 0.8.1. The schema is created only by Alembic (`backend/migrations/versions/0001_initial_schema.py`), never by `create_all()`. The models live in `backend/app/models/`. An e2e test compares the models with the migrated database and fails on any difference.
+PostgreSQL 17 with pgvector 0.8.1. The schema is created only by Alembic (`backend/migrations/versions/`), never by `create_all()`. The models live in `backend/app/models/`. An e2e test compares the models with the migrated database and fails on any difference.
 
 ## Conventions
 
@@ -392,7 +392,7 @@ Indexes: `left_document_id`; `right_document_id`.
 | id | BIGINT identity PK | |
 | run_id | UUID FK → verification_runs, CASCADE, NN | |
 | outcome | VARCHAR(20) NN | CHECK in (matched, needs_review, unmatched_left, unmatched_right, duplicate_left, duplicate_right) |
-| left_invoice_id, right_invoice_id | UUID FK → invoices, SET NULL | CHECK at least one is set |
+| left_invoice_id, right_invoice_id | UUID FK → invoices, SET NULL | CHECK: at least one invoice id or one `*_ref` is set (migration 0002) |
 | score | NUMERIC(5,4) | CHECK 0–1 |
 | score_breakdown | JSONB | Per-signal contribution |
 | discrepancies | JSONB | `[{field, left, right}]` |
@@ -428,5 +428,6 @@ No extra entities beyond the 11 required tables. Two additions are columns, not 
 ## Migrations
 
 - One initial revision, `0001`. It creates the `vector` extension, all tables, constraints and indexes; downgrade drops them and the extension.
+- `0002` (Phase 5) widens the `verification_results` side check. Reprocessing replaces a document's invoices, which sets the result's invoice id to NULL; the old check then rejected one-sided rows (unmatched, duplicate) and the reprocess failed. A frozen `left_ref`/`right_ref` now counts as the side. Downgrade deletes rows that rely on a ref alone, then restores the old check.
 - Verified on a fresh database (Compose `migrate` service) and with upgrade → downgrade → re-upgrade on a disposable database (`tests/e2e/test_migration_cycle.py`).
 - Run with `docker compose run --rm migrate` (see README). Creating the extension needs a privileged DB role.

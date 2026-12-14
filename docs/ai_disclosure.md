@@ -81,9 +81,22 @@ The project owner approved starting Phase 4. The assistant then:
 - Updated the docs: API documentation, architecture, decisions (ADR-035 to ADR-045), test results, traceability, environment report, demo script, this file and the README.
 - Made the local Git commits, each with a co-authored trailer.
 
+## Phase 5 (2026-12-14): what the AI assistant did
+
+The project owner approved starting Phase 5. The assistant then:
+
+- Wrote the seeded synthetic dataset generator (`scripts/generate_dataset.py`, `scripts/evallib/synth.py`), including the ground-truth format and the injected defects, and the 1,000-page benchmark PDF generator. All names, numbers and amounts in it are invented.
+- Wrote the scoring code (`scripts/evallib/metrics.py`), the end-to-end evaluation runner (`scripts/evaluate.py`), the benchmark runner (`scripts/benchmark_large_pdf.py`) and their unit tests (`scripts/tests/`).
+- Ran the evaluation against the running stack. Only the generated synthetic files were sent to the API and, through it, to Groq (51 requests). The first run's scoring was lost when its cleanup hit a database constraint; the stored documents were re-scored without new Groq calls, then deleted.
+- Found and fixed two application bugs while doing so: reprocessing a cross-verified document failed on a check constraint (migration `0002`, ADR-036 note), and a damaged PDF that MuPDF repaired was sent to review without saying why (ADR-049). Each was first reproduced or covered by a new test.
+- Changed the expected outcome of one dataset file (the truncated PDF) after the run, from "fails" to "goes to review with a damage reason", and recorded in the report that the run predates the fix, so that file counts as not meeting the expectation.
+- Ran the 1,000-page benchmark on a disposable database and sent 15 of its invoice units to Groq.
+- Wrote `docs/evaluation_report.md` from the results files and updated decisions (ADR-046 to ADR-049), test results, traceability, the schema doc, the datasets README, this file and the README.
+- Made the local Git commits, each with a co-authored trailer.
+
 ## What the human did
 
-The project owner wrote the brief and the engineering rules and made the review decisions (rename the rules file, bind-mount storage, a shorter Phase 1 timebox, a bare frontend shell). For Phase 2 the owner approved the start, configured the Groq API key, and edited `.gitignore` to remove the assessment-material entries (commit `697e4c1`, authored by the owner). For Phase 3 the owner approved the start. For Phase 4 the owner approved the start.
+The project owner wrote the brief and the engineering rules and made the review decisions (rename the rules file, bind-mount storage, a shorter Phase 1 timebox, a bare frontend shell). For Phase 2 the owner approved the start, configured the Groq API key, and edited `.gitignore` to remove the assessment-material entries (commit `697e4c1`, authored by the owner). For Phase 3 the owner approved the start. For Phase 4 the owner approved the start. For Phase 5 the owner approved the start.
 
 Section for the owner to complete:
 

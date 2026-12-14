@@ -1,6 +1,6 @@
 # Architecture
 
-Status legend: **[built]** exists and is tested (Phases 1 to 4). **[planned]** is a design for a later phase and has no code yet.
+Status legend: **[built]** exists and is tested (Phases 1 to 5). **[planned]** is a design for a later phase and has no code yet.
 
 ## System overview
 
@@ -27,7 +27,7 @@ flowchart LR
     EX -.->|HTTPS| GROQ[Groq API]
 ```
 
-Built so far: all of the above. The frontend has the nine pages on live API data; the worker runs processing, extraction, validation and indexing; the API serves documents, invoices, corrections, jobs, history, stats, keyword and semantic search and cross-verification. The dataset, evaluation and 1,000-page benchmark come in Phase 5.
+Built so far: all of the above. The frontend has the nine pages on live API data; the worker runs processing, extraction, validation and indexing; the API serves documents, invoices, corrections, jobs, history, stats, keyword and semantic search and cross-verification. Evaluation tooling lives outside the app in `scripts/` (dataset generator, end-to-end evaluation over the API, 1,000-page benchmark); results are in `evaluation_report.md`.
 
 ## Component responsibilities
 
@@ -73,7 +73,7 @@ Status: upload, validation, storage, page extraction, OCR, boundary detection, e
 
 The digital-vs-OCR decision per page (`services/document_processing/pdf.py`, ADR-020) uses letters and digits in the text layer, the share of broken-encoding characters, text-block coverage and image coverage. A page is digital when it has at least `PDF_MIN_TEXT_CHARS` usable characters and under 10% broken glyphs, unless it is image-dominated (images cover at least 50% of the page) with a thin text layer (under 200 characters and under 5% text coverage). Otherwise it is rendered at `OCR_RENDER_DPI`, preprocessed and OCRed. A scanned page that already has a real text layer keeps that text. [built]
 
-Memory stays bounded on large PDFs: one page is loaded at a time, the file is reopened every `PDF_BATCH_SIZE` pages, MuPDF's cache is shrunk between batches, and pages are committed to the database in batches. [built; the 1,000-page benchmark is planned]
+Memory stays bounded on large PDFs: one page is loaded at a time, the file is reopened every `PDF_BATCH_SIZE` pages, MuPDF's cache is shrunk between batches, and pages are committed to the database in batches. [built; measured on a 1,000-page PDF: peak RSS 1,532 MB for the whole process, see `evaluation_report.md`]
 
 ## 3. Background job lifecycle
 
