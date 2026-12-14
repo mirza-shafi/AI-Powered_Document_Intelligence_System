@@ -105,3 +105,26 @@ def test_storage_check_detects_unwritable_dir(monkeypatch: pytest.MonkeyPatch, t
 
     get_settings.cache_clear()
     assert health_service.check_storage() == "ok"
+
+
+def test_logs_hold_no_query_body_headers_or_key(client: TestClient, caplog: pytest.LogCaptureFixture) -> None:
+    """SEC-06: request logs keep the path only. Every captured record is rendered with the app's JSON
+    formatter and searched for the marker sent in the query string, body and headers."""
+    from app.core.logging import JsonFormatter
+
+    marker = "SYNTHETIC-SECRET-7f3a"
+    caplog.set_level("DEBUG")
+    client.post(
+        f"/api/v1/does-not-exist?token={marker}",
+        json={"password": marker},
+        headers={"Authorization": f"Bearer {marker}", "X-Api-Key": marker},
+    )
+    client.get(f"/health?q={marker}")
+    formatter = JsonFormatter()
+    # The TestClient's own HTTP library logs the URL it requested; that is the test harness, not the app.
+    lines = [formatter.format(r) for r in caplog.records if not r.name.startswith("httpx")]
+    assert any('"path": "/health"' in line for line in lines)  # the request log was captured
+    assert not [line for line in lines if marker in line]
+
+    settings = Settings(groq_api_key=f"gsk_{marker}")
+    assert marker not in repr(settings) and marker not in str(settings.model_dump())
