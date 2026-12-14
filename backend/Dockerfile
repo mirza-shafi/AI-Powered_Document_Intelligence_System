@@ -46,7 +46,7 @@ FROM runtime AS dev
 USER root
 COPY requirements-dev.txt ./
 RUN uv pip install --system --torch-backend cpu -r requirements-dev.txt
-COPY --chown=app:app pytest.ini ./
+COPY --chown=app:app pytest.ini ruff.toml ./
 COPY --chown=app:app tests ./tests
 USER app
 CMD ["pytest", "-v"]
