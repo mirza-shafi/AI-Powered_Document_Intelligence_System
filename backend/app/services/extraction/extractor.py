@@ -72,6 +72,12 @@ def to_extracted(llm: LlmInvoice, unit_pages: list[int]) -> ExtractedInvoice:
     inv.customer_name = (llm.customer_name or "").strip() or None
     inv.invoice_date_raw = (llm.invoice_date_raw or "").strip() or None
 
+    for name in ("subtotal", "tax", "total", "currency"):
+        raw = getattr(llm, name)
+        if raw is not None and str(raw).strip():
+            inv.raw_values[name] = str(raw).strip()[:64]
+    if inv.invoice_date_raw:
+        inv.raw_values["invoice_date"] = inv.invoice_date_raw[:64]
     for name in ("subtotal", "tax", "total"):
         raw = getattr(llm, name)
         value = parse_decimal(raw)

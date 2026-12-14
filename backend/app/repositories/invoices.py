@@ -3,25 +3,50 @@
 from __future__ import annotations
 
 import uuid
+from collections.abc import Sequence
 from dataclasses import asdict
+from datetime import date
+from decimal import Decimal
 
-from sqlalchemy import delete
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
-from app.models import Invoice, InvoiceLineItem
+from app.models import CorrectionHistory, Invoice, InvoiceLineItem, ValidationError
 from app.services.extraction.normalize import normalize_invoice_number, normalize_name
 from app.services.extraction.service import UnitOutcome
 
+DEFAULT_KEY_FIELDS = ("supplier", "invoice_number", "total")
 
-def duplicate_key(supplier: str | None, number: str | None, total) -> str | None:
-    """Normalised supplier + invoice number + total (configurable rule lives in validation)."""
-    s, n = normalize_name(supplier), normalize_invoice_number(number)
-    if not (s and n and total is not None):
+
+def duplicate_key(
+    supplier: str | None,
+    number: str | None,
+    total: Decimal | None,
+    *,
+    invoice_date: date | None = None,
+    customer: str | None = None,
+    fields: Sequence[str] = DEFAULT_KEY_FIELDS,
+) -> str | None:
+    """Normalised key for duplicate detection; None when any configured part is missing."""
+    parts = {
+        "supplier": normalize_name(supplier),
+        "invoice_number": normalize_invoice_number(number),
+        "total": None if total is None else f"{Decimal(total).normalize():f}",
+        "invoice_date": invoice_date.isoformat() if invoice_date else None,
+        "customer": normalize_name(customer),
+    }
+    values = [parts[f] for f in fields]
+    if any(v is None for v in values):
         return None
-    return f"{s}|{n}|{total.normalize():f}"
+    return "|".join(values)  # type: ignore[arg-type]
 
 
-def replace_invoices(session: Session, document_id: uuid.UUID, outcomes: list[UnitOutcome]) -> list[Invoice]:
+def replace_invoices(
+    session: Session,
+    document_id: uuid.UUID,
+    outcomes: list[UnitOutcome],
+    key_fields: Sequence[str] = DEFAULT_KEY_FIELDS,
+) -> list[Invoice]:
     """Reprocessing replaces a document's invoices as a set (cascades to line items and validation rows)."""
     session.execute(delete(Invoice).where(Invoice.document_id == document_id))
     saved = []
@@ -57,12 +82,21 @@ def replace_invoices(session: Session, document_id: uuid.UUID, outcomes: list[Un
                 "invoice_date_raw": inv.invoice_date_raw,
                 "uncertain_fields": sorted(inv.uncertain_fields),
                 "ungrounded_fields": sorted(inv.ungrounded_fields),
+                "raw_values": inv.raw_values,
+                "date_ambiguous": inv.date_ambiguous,
                 "review_reasons": outcome.review_reasons,
             },
             extraction_method=inv.extraction_method,
             llm_model=outcome.model,
             prompt_version=outcome.prompt_version,
-            duplicate_key=duplicate_key(inv.supplier_name, inv.invoice_number, inv.total),
+            duplicate_key=duplicate_key(
+                inv.supplier_name,
+                inv.invoice_number,
+                inv.total,
+                invoice_date=inv.invoice_date,
+                customer=inv.customer_name,
+                fields=key_fields,
+            ),
             requires_review=bool(outcome.review_reasons),
         )
         session.add(row)
@@ -84,3 +118,69 @@ def replace_invoices(session: Session, document_id: uuid.UUID, outcomes: list[Un
         saved.append(row)
     session.flush()
     return saved
+
+
+def list_document_invoices(session: Session, document_id: uuid.UUID) -> list[Invoice]:
+    return list(
+        session.scalars(
+            select(Invoice).where(Invoice.document_id == document_id).order_by(Invoice.sequence_in_document)
+        )
+    )
+
+
+def line_items_for(session: Session, invoice_ids: list[uuid.UUID]) -> dict[uuid.UUID, list[InvoiceLineItem]]:
+    out: dict[uuid.UUID, list[InvoiceLineItem]] = {i: [] for i in invoice_ids}
+    if invoice_ids:
+        rows = session.scalars(
+            select(InvoiceLineItem)
+            .where(InvoiceLineItem.invoice_id.in_(invoice_ids))
+            .order_by(InvoiceLineItem.invoice_id, InvoiceLineItem.line_number)
+        )
+        for row in rows:
+            out[row.invoice_id].append(row)
+    return out
+
+
+def validation_errors_for(session: Session, invoice_ids: list[uuid.UUID]) -> dict[uuid.UUID, list[ValidationError]]:
+    out: dict[uuid.UUID, list[ValidationError]] = {i: [] for i in invoice_ids}
+    if invoice_ids:
+        rows = session.scalars(
+            select(ValidationError)
+            .where(ValidationError.invoice_id.in_(invoice_ids))
+            .order_by(ValidationError.invoice_id, ValidationError.id)
+        )
+        for row in rows:
+            out[row.invoice_id].append(row)
+    return out
+
+
+def list_validation_errors(
+    session: Session, document_id: uuid.UUID, *, severity: str | None, offset: int, limit: int
+) -> tuple[list[ValidationError], int]:
+    base = select(ValidationError).where(ValidationError.document_id == document_id)
+    if severity:
+        base = base.where(ValidationError.severity == severity)
+    total = session.scalar(select(func.count()).select_from(base.subquery())) or 0
+    rows = session.scalars(base.order_by(ValidationError.invoice_id, ValidationError.id).offset(offset).limit(limit))
+    return list(rows), total
+
+
+def list_corrections(
+    session: Session, invoice_id: uuid.UUID, offset: int, limit: int
+) -> tuple[list[CorrectionHistory], int]:
+    base = select(CorrectionHistory).where(CorrectionHistory.invoice_id == invoice_id)
+    total = session.scalar(select(func.count()).select_from(base.subquery())) or 0
+    rows = session.scalars(
+        base.order_by(CorrectionHistory.created_at, CorrectionHistory.id).offset(offset).limit(limit)
+    )
+    return list(rows), total
+
+
+def has_corrections(session: Session, document_id: uuid.UUID) -> bool:
+    return bool(
+        session.scalar(
+            select(func.count(CorrectionHistory.id))
+            .join(Invoice, Invoice.id == CorrectionHistory.invoice_id)
+            .where(Invoice.document_id == document_id)
+        )
+    )

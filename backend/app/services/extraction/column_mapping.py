@@ -171,6 +171,8 @@ def _fill_header_fields(inv: ExtractedInvoice, cells: list[str], columns: dict[s
         raw = _cell(cells, columns, name)
         if raw is None:
             continue
+        if name in ("invoice_date", "subtotal", "tax", "total", "currency"):
+            inv.raw_values.setdefault(name, raw[:64])
         if name == "invoice_date":
             value, ambiguous = parse_date(raw)
             if inv.invoice_date_raw is None:

@@ -169,6 +169,9 @@ class ExtractedInvoice:
     # Fields the model marked uncertain, or that failed parsing / grounding and were set to None.
     uncertain_fields: set[str] = field(default_factory=set)
     ungrounded_fields: set[str] = field(default_factory=set)
+    # Values as printed, before parsing (amounts, date, currency). Lets validation tell
+    # "missing" apart from "present but not a valid number/date/code".
+    raw_values: dict[str, str] = field(default_factory=dict)
     date_ambiguous: bool = False
     # Source location
     page_start: int | None = None
