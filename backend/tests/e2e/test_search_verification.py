@@ -280,3 +280,21 @@ def test_global_history(api, processed):
     done = api.client.get("/api/v1/history?event=job_requires_review").json()
     assert done["total"] >= 1 and all(e["event"] == "job_requires_review" for e in done["items"])
     assert api.client.get("/api/v1/history?event=DROP;").status_code == 422
+
+
+def test_reprocess_after_verification_keeps_results(api, processed):
+    """Reprocessing replaces invoices; one-sided results (unmatched, duplicate) of an earlier run must survive
+    with their frozen source references instead of breaking the reprocess."""
+    r = api.client.post(
+        "/api/v1/verifications", json={"left_document_id": processed["pdf"], "right_document_id": processed["csv"]}
+    )
+    run_id = r.json()["id"]
+    r = api.client.post(f"/api/v1/documents/{processed['csv']}/reprocess?force=true")
+    assert r.status_code == 202, r.text
+    assert api.run(r.json()["id"], embedder=HashEmbedder()).status == "requires_review"
+
+    results = api.client.get(f"/api/v1/verifications/{run_id}/results?page_size=100").json()["items"]
+    assert len(results) == 4
+    unmatched = next(x for x in results if x["outcome"] == "unmatched_right")
+    assert unmatched["right_invoice_id"] is None  # the invoice row was replaced
+    assert unmatched["right_ref"]["invoice_number"] == "INV-9199"  # the frozen reference is kept

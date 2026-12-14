@@ -57,7 +57,12 @@ class VerificationResult(CreatedAtMixin, Base):
     __table_args__ = (
         CheckConstraint(in_check("outcome", VERIFICATION_OUTCOMES), name="outcome"),
         CheckConstraint("score IS NULL OR (score >= 0 AND score <= 1)", name="score_range"),
-        CheckConstraint("left_invoice_id IS NOT NULL OR right_invoice_id IS NOT NULL", name="has_side"),
+        # A side is kept by its invoice or, after the invoice was replaced by a reprocess, by its frozen ref.
+        CheckConstraint(
+            "left_invoice_id IS NOT NULL OR right_invoice_id IS NOT NULL"
+            " OR left_ref IS NOT NULL OR right_ref IS NOT NULL",
+            name="has_side",
+        ),
         Index("ix_verification_results_run_id_outcome", "run_id", "outcome"),
     )
 
