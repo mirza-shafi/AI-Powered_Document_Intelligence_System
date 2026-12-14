@@ -25,12 +25,16 @@ def _deps():
     from app.services.extraction.cache import ValkeyCache
     from app.services.extraction.llm import GroqProvider
     from app.services.pipeline import PipelineDeps
+    from app.services.search.embedder import get_embedder
+    from app.services.search.vector_store import PgVectorStore
 
     settings = get_settings()
     return PipelineDeps(
         ocr_engine=get_ocr_engine(settings.ocr_engine),
         cache=ValkeyCache(settings.valkey_url),
         provider_factory=lambda: GroqProvider(settings) if settings.groq_configured else None,
+        embedder=get_embedder(settings.embedding_model, settings.embedding_batch_size),
+        vector_store=PgVectorStore(),
     )
 
 

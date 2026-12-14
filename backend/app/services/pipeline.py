@@ -1,7 +1,7 @@
 """The document pipeline a worker runs for one job: text -> extraction -> validation.
 
 Progress: text extraction 5-60% (by page when the page count is known), extraction 60-90%,
-validation 90-100%. Heartbeats are written with every committed page batch.
+validation 90%, search indexing 95%. Heartbeats are written with every committed page batch.
 Retry policy:
   - corrupt / encrypted / unsupported input (ProcessingError): failed, no retry;
   - database or queue outage, or invoice units that failed with a transient LLM error:
@@ -34,6 +34,9 @@ from app.services.document_processing.service import process_document_text
 from app.services.extraction.cache import LlmCache
 from app.services.extraction.llm import LlmProvider, LlmUsage
 from app.services.extraction.service import extract_from_pages, extract_from_tables
+from app.services.search.embedder import Embedder
+from app.services.search.service import index_document
+from app.services.search.vector_store import VectorStore
 from app.services.validation.service import validate_document
 
 log = logging.getLogger(__name__)
@@ -54,6 +57,9 @@ class PipelineDeps:
     ocr_engine: OcrEngine
     cache: LlmCache
     provider_factory: Callable[[], LlmProvider | None]
+    # Semantic-search indexing; skipped when either is None or EMBEDDINGS_ENABLED is false.
+    embedder: Embedder | None = None
+    vector_store: VectorStore | None = None
 
 
 def _record_usage(job: ProcessingJob, usage: LlmUsage) -> None:
@@ -128,6 +134,47 @@ def _retry_or_fail(
         return JobOutcome("retry", retry_in=settings.job_retry_delay_seconds, details={"error_code": code})
     jobs.finish(session, job, document, "failed", error_code=code, error_message=message + "; no attempts left")
     return JobOutcome("failed", details={"error_code": code})
+
+
+def _index(
+    session: Session,
+    job: ProcessingJob,
+    document: Document,
+    settings: Settings,
+    embedder: Embedder,
+    store: VectorStore,
+) -> None:
+    _stage(session, job, document, "index", 95)
+
+    def on_batch(done: int, total: int) -> None:
+        job.heartbeat_at = jobs.now()
+
+    try:
+        summary = index_document(session, document.id, settings, embedder, store, on_batch=on_batch)
+        session.commit()
+        jobs.add_history(
+            session,
+            document.id,
+            "stage_completed",
+            job_id=job.id,
+            stage="index",
+            details={"chunks": summary.chunks, "pages": summary.pages, "model": embedder.name},
+        )
+    except TRANSIENT_ERRORS:
+        raise
+    except Exception:
+        log.exception("search indexing failed", extra={"job_id": str(job.id)})
+        session.rollback()
+        jobs.add_history(
+            session,
+            document.id,
+            "stage_failed",
+            job_id=job.id,
+            stage="index",
+            message="Semantic search index could not be built; keyword search still works",
+            details={"error_code": "INDEX_FAILED"},
+        )
+    session.commit()
 
 
 def _run_stages(
@@ -215,6 +262,14 @@ def _run_stages(
         "failed_units": len(failed_codes),
     }
     jobs.add_history(session, document.id, "stage_completed", job_id=job.id, stage="validate", details=details)
+    session.commit()
+
+    # --- 4. semantic-search index (failure does not fail the document) ---------------------------
+    if settings.embeddings_enabled and deps.embedder is not None and deps.vector_store is not None:
+        _index(session, job, document, settings, deps.embedder, deps.vector_store)
+    elif deps.vector_store is not None:
+        deps.vector_store.delete_document(session, document.id)  # no stale chunks from an earlier run
+        session.commit()
 
     reasons = []
     if failed_codes:

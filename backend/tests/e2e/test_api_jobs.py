@@ -9,16 +9,16 @@ from __future__ import annotations
 import json
 import uuid
 from datetime import timedelta
-from decimal import Decimal
 
 import pytest
+from api_helpers import Scripted, csv_file, llm_reply, upload_one
 from sqlalchemy import update
 from sqlalchemy.exc import OperationalError
 from synthetic import SynthInvoice, write_pdf
 
 from app.models import Document, ProcessingJob
 from app.services import jobs
-from app.services.extraction.llm import LlmError, LlmProvider
+from app.services.extraction.llm import LlmError
 
 pytestmark = pytest.mark.e2e
 
@@ -28,62 +28,6 @@ CSV_OK = CSV_HEADER + (
     "INV-7002,2026-01-16,Blue Harbor Logistics,Example Retail,200.00,20.00,220.00,USD\n"
 )
 CSV_BAD_TOTAL = CSV_HEADER + "INV-7101,2026-02-01,Northwind Paper Co,Example Retail,100.00,10.00,111.00,USD\n"
-
-
-def csv_file(name: str, body: str) -> tuple[str, bytes, str]:
-    return (name, body.encode(), "text/csv")
-
-
-class Scripted(LlmProvider):
-    model = "fake-model"
-
-    def __init__(self, replies) -> None:
-        self.replies = list(replies)
-        self.calls = 0
-
-    def complete_json(self, *, messages, schema, schema_name, usage):
-        self.calls += 1
-        usage.requests += 1
-        r = self.replies.pop(0) if len(self.replies) > 1 else self.replies[0]
-        if isinstance(r, Exception):
-            raise r
-        return r
-
-
-def llm_reply(inv: SynthInvoice) -> str:
-    return json.dumps(
-        {
-            "invoice_number": inv.number,
-            "invoice_date": inv.date,
-            "invoice_date_raw": inv.date,
-            "supplier_name": inv.supplier,
-            "customer_name": inv.customer,
-            "subtotal": f"{inv.subtotal:.2f}",
-            "tax": f"{inv.tax:.2f}",
-            "total": f"{inv.total:.2f}",
-            "currency": inv.currency,
-            "line_items": [
-                {
-                    "description": d,
-                    "quantity": str(q),
-                    "unit_price": p,
-                    "amount": f"{q * Decimal(p):.2f}",
-                    "page": 1,
-                }
-                for d, q, p in inv.items
-            ],
-            "evidence": [{"field": "invoice_number", "page": 1, "snippet": f"Invoice Number: {inv.number}"}],
-            "uncertain_fields": [],
-        }
-    )
-
-
-def upload_one(api, file) -> dict:
-    r = api.upload(file)
-    assert r.status_code == 201, r.text
-    item = r.json()["items"][0]
-    assert item["accepted"] and item["status"] == "queued"
-    return item
 
 
 # ---------------------------------------------------------------------------------------------

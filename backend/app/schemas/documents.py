@@ -121,6 +121,11 @@ class HistoryEvent(ORM):
     created_at: datetime
 
 
+class HistoryListItem(HistoryEvent):
+    document_id: uuid.UUID
+    document_filename: str
+
+
 class StatusCount(BaseModel):
     status: str
     count: int
@@ -146,3 +151,5 @@ class DashboardStats(BaseModel):
     llm_tokens_in: int
     llm_tokens_out: int
     llm_429_count: int
+    verification_runs: int
+    embedded_chunks: int

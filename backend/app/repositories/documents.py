@@ -8,7 +8,16 @@ from collections.abc import Iterable
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
-from app.models import Document, DocumentPage, Invoice, ProcessingHistory, ProcessingJob, ValidationError
+from app.models import (
+    Document,
+    DocumentEmbedding,
+    DocumentPage,
+    Invoice,
+    ProcessingHistory,
+    ProcessingJob,
+    ValidationError,
+    VerificationRun,
+)
 from app.services.document_processing.file_validation import StoredFile
 from app.services.document_processing.types import PageResult
 
@@ -137,6 +146,24 @@ def list_history(
     return list(rows), total
 
 
+def list_all_history(
+    session: Session, *, offset: int, limit: int, event: str | None = None, document_id: uuid.UUID | None = None
+) -> tuple[list[tuple[ProcessingHistory, str]], int]:
+    """Processing history across all documents, newest first."""
+    base = select(ProcessingHistory, Document.original_filename).join(
+        Document, Document.id == ProcessingHistory.document_id
+    )
+    if event:
+        base = base.where(ProcessingHistory.event == event)
+    if document_id:
+        base = base.where(ProcessingHistory.document_id == document_id)
+    total = session.scalar(select(func.count()).select_from(base.with_only_columns(ProcessingHistory.id).subquery()))
+    rows = session.execute(
+        base.order_by(ProcessingHistory.created_at.desc(), ProcessingHistory.id.desc()).offset(offset).limit(limit)
+    )
+    return [(h, n) for h, n in rows], total or 0
+
+
 def list_jobs(
     session: Session, *, status: str | None, document_id: uuid.UUID | None, offset: int, limit: int
 ) -> tuple[list[tuple[ProcessingJob, str]], int]:
@@ -192,4 +219,6 @@ def dashboard_stats(session: Session) -> dict:
         "llm_tokens_in": llm[1],
         "llm_tokens_out": llm[2],
         "llm_429_count": llm[3],
+        "verification_runs": session.scalar(select(func.count(VerificationRun.id))) or 0,
+        "embedded_chunks": session.scalar(select(func.count(DocumentEmbedding.id))) or 0,
     }

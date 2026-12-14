@@ -77,6 +77,15 @@ class Settings(BaseSettings):
     verify_date_window_days: int = Field(3, ge=0)
     verify_auto_match_threshold: float = Field(0.85, ge=0, le=1)
     verify_review_threshold: float = Field(0.6, ge=0, le=1)
+    # Matching builds len(left) x len(right) score matrices in memory; this bounds them.
+    verify_max_invoices_per_side: int = Field(2000, ge=1, le=20000)
+
+    # Semantic search
+    embeddings_enabled: bool = True
+    chunk_size_chars: int = Field(800, ge=200, le=4000)
+    chunk_overlap_chars: int = Field(150, ge=0, le=2000)
+    embedding_batch_size: int = Field(32, ge=1, le=512)
+    semantic_max_results: int = Field(50, ge=1, le=200)
 
     @field_validator("groq_api_key", mode="before")
     @classmethod
@@ -101,6 +110,8 @@ class Settings(BaseSettings):
         )
         if abs(total - 1.0) > 1e-6:
             raise ValueError("cross-verification weights must sum to 1.0")
+        if self.chunk_overlap_chars >= self.chunk_size_chars:
+            raise ValueError("CHUNK_OVERLAP_CHARS must be smaller than CHUNK_SIZE_CHARS")
         if self.verify_review_threshold > self.verify_auto_match_threshold:
             raise ValueError("VERIFY_REVIEW_THRESHOLD must not exceed VERIFY_AUTO_MATCH_THRESHOLD")
         return self
