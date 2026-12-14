@@ -1,0 +1,68 @@
+# --- Assessment material: never commit (lives outside the repo) ---
+prompt.md
+phase1_review.md
+assessment.pdf
+Ai_Engineer_Task.pdf
+
+# --- Secrets and environment ---
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+secrets/
+
+# --- Python ---
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+env/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+coverage.xml
+htmlcov/
+
+# --- Node / Next.js ---
+node_modules/
+.next/
+out/
+frontend/coverage/
+*.tsbuildinfo
+npm-debug.log*
+
+# --- Uploads and storage (bind-mounted into containers) ---
+storage/*
+!storage/.gitkeep
+
+# --- Model weights and caches ---
+models/
+.cache/
+*.onnx
+*.pdparams
+*.pdmodel
+*.safetensors
+*.bin
+
+# --- Datasets: only the generator script and small ground truth are committed ---
+datasets/generated/
+datasets/benchmark/
+real_documents/
+
+# --- Local databases, temp, OS ---
+*.sqlite
+*.sqlite3
+*.db
+tmp/
+*.tmp
+*.log
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# OpenAPI type check scratch file
+frontend/.api-check.d.ts
