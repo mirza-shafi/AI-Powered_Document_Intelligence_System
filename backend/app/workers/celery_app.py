@@ -1,4 +1,4 @@
-"""Celery application. Phase 1 registers only a smoke-test task."""
+"""Celery application: document pipeline task, stuck-job recovery and a smoke-test task."""
 
 from celery import Celery
 
@@ -25,4 +25,11 @@ celery_app.conf.update(
     broker_connection_retry_on_startup=True,
     result_expires=3600,
     timezone="UTC",
+    # Long OCR jobs must not be redelivered while still running; the job claim makes a redelivery a no-op anyway.
+    broker_transport_options={"visibility_timeout": 6 * 3600},
+    # Stuck-job sweep. Runs inside the worker (`-B`), so run exactly one worker with -B.
+    beat_schedule={
+        "recover-stuck-jobs": {"task": "jobs.recover", "schedule": max(60, _settings.job_stale_after_seconds // 3)},
+    },
+    beat_schedule_filename="/tmp/celerybeat-schedule",
 )

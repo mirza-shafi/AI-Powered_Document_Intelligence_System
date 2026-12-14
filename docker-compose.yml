@@ -41,6 +41,11 @@ x-backend-env: &backend-env
   MAX_SPREADSHEET_ROWS: ${MAX_SPREADSHEET_ROWS:-200000}
   MAX_ZIP_UNCOMPRESSED_MB: ${MAX_ZIP_UNCOMPRESSED_MB:-500}
   VALIDATION_ROUNDING_TOLERANCE: ${VALIDATION_ROUNDING_TOLERANCE:-0.01}
+  DUPLICATE_KEY_FIELDS: ${DUPLICATE_KEY_FIELDS:-["supplier","invoice_number","total"]}
+  MAX_FILES_PER_UPLOAD: ${MAX_FILES_PER_UPLOAD:-20}
+  JOB_MAX_ATTEMPTS: ${JOB_MAX_ATTEMPTS:-3}
+  JOB_RETRY_DELAY_SECONDS: ${JOB_RETRY_DELAY_SECONDS:-60}
+  JOB_STALE_AFTER_SECONDS: ${JOB_STALE_AFTER_SECONDS:-900}
   VERIFY_WEIGHT_INVOICE_NUMBER: ${VERIFY_WEIGHT_INVOICE_NUMBER:-0.5}
   VERIFY_WEIGHT_SUPPLIER: ${VERIFY_WEIGHT_SUPPLIER:-0.2}
   VERIFY_WEIGHT_DATE: ${VERIFY_WEIGHT_DATE:-0.1}
@@ -119,7 +124,8 @@ services:
   worker:
     image: docintel-backend:local
     build: *backend-build
-    command: ["sh", "-c", "exec celery -A app.workers.celery_app worker --loglevel=INFO --concurrency=$${WORKER_CONCURRENCY}"]
+    # -B runs the stuck-job sweep schedule inside this worker; keep a single worker with -B.
+    command: ["sh", "-c", "exec celery -A app.workers.celery_app worker -B --loglevel=INFO --concurrency=$${WORKER_CONCURRENCY}"]
     environment: *backend-env
     volumes: *backend-volumes
     networks: [data, app]   # app network gives outbound access for the Groq API

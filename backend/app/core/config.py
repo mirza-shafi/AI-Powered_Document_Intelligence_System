@@ -55,9 +55,21 @@ class Settings(BaseSettings):
     max_image_pixels: int = Field(60_000_000, ge=1_000_000)  # decompression-bomb guard
     max_spreadsheet_rows: int = Field(200_000, ge=1)
     max_zip_uncompressed_mb: int = Field(500, ge=1)  # XLSX zip-bomb guard
+    max_files_per_upload: int = Field(20, ge=1, le=200)
+
+    # Jobs
+    job_max_attempts: int = Field(3, ge=1, le=10)
+    job_retry_delay_seconds: int = Field(60, ge=1)  # transient failures, e.g. LLM rate limit
+    # A processing job whose heartbeat is older than this is treated as stuck (worker died).
+    job_stale_after_seconds: int = Field(900, ge=60)
+    api_max_page_size: int = Field(100, ge=10, le=1000)
 
     # Validation and cross-verification
     validation_rounding_tolerance: Decimal = Field(Decimal("0.01"), ge=0)
+    # Fields that make up the duplicate-invoice key (normalised before comparing).
+    duplicate_key_fields: list[Literal["supplier", "invoice_number", "total", "invoice_date", "customer"]] = Field(
+        default_factory=lambda: ["supplier", "invoice_number", "total"], min_length=1
+    )
     verify_weight_invoice_number: float = Field(0.5, ge=0, le=1)
     verify_weight_supplier: float = Field(0.2, ge=0, le=1)
     verify_weight_date: float = Field(0.1, ge=0, le=1)
