@@ -158,6 +158,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Processing history across all documents */
+        get: operations["list_history_api_v1_history_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/invoices/{invoice_id}": {
         parameters: {
             query?: never;
@@ -210,6 +227,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/search/invoices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Filter invoices across documents */
+        get: operations["search_invoices_api_v1_search_invoices_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/search/semantic": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Semantic search over page chunks (local embeddings, pgvector) */
+        get: operations["search_semantic_api_v1_search_semantic_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/search/text": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Full-text search over extracted page text */
+        get: operations["search_text_api_v1_search_text_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/stats": {
         parameters: {
             query?: never;
@@ -219,6 +287,58 @@ export interface paths {
         };
         /** Dashboard statistics (counts from the database) */
         get: operations["stats_api_v1_stats_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/verifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List verification runs */
+        get: operations["list_verifications_api_v1_verifications_get"];
+        put?: never;
+        /** Run a cross-verification (PDF-to-PDF or PDF-to-spreadsheet) */
+        post: operations["create_verification_api_v1_verifications_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/verifications/{run_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Verification run */
+        get: operations["get_verification_api_v1_verifications__run_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/verifications/{run_id}/results": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Results of a verification run */
+        get: operations["list_verification_results_api_v1_verifications__run_id__results_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -313,6 +433,8 @@ export interface components {
             documents_by_status: components["schemas"]["StatusCount"][];
             /** Documents Total */
             documents_total: number;
+            /** Embedded Chunks */
+            embedded_chunks: number;
             /** Failed Jobs */
             failed_jobs: number;
             /** Invoices Requiring Review */
@@ -333,6 +455,22 @@ export interface components {
             pages_total: number;
             /** Validation Errors By Rule */
             validation_errors_by_rule: components["schemas"]["RuleCount"][];
+            /** Verification Runs */
+            verification_runs: number;
+        };
+        /** Discrepancy */
+        Discrepancy: {
+            /** Field */
+            field: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "mismatch" | "missing_left" | "missing_right";
+            /** Left */
+            left: string | null;
+            /** Right */
+            right: string | null;
         };
         /** DocumentDetail */
         DocumentDetail: {
@@ -505,6 +643,39 @@ export interface components {
             /** To Status */
             to_status: string | null;
         };
+        /** HistoryListItem */
+        HistoryListItem: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Details */
+            details: {
+                [key: string]: unknown;
+            } | null;
+            /** Document Filename */
+            document_filename: string;
+            /**
+             * Document Id
+             * Format: uuid
+             */
+            document_id: string;
+            /** Event */
+            event: string;
+            /** From Status */
+            from_status: string | null;
+            /** Id */
+            id: number;
+            /** Job Id */
+            job_id: string | null;
+            /** Message */
+            message: string | null;
+            /** Stage */
+            stage: string | null;
+            /** To Status */
+            to_status: string | null;
+        };
         /** InvoiceCorrection */
         InvoiceCorrection: {
             changes?: components["schemas"]["InvoiceFieldChanges"];
@@ -621,6 +792,45 @@ export interface components {
             validation_errors: components["schemas"]["ValidationErrorOut"][];
             /** Version */
             version: number;
+        };
+        /** InvoiceSearchItem */
+        InvoiceSearchItem: {
+            /** Currency */
+            currency: string | null;
+            /** Customer Name */
+            customer_name: string | null;
+            /**
+             * Document Id
+             * Format: uuid
+             */
+            document_id: string;
+            /** Document Name */
+            document_name: string;
+            /** Document Status */
+            document_status: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Invoice Date */
+            invoice_date: string | null;
+            /** Invoice Number */
+            invoice_number: string | null;
+            /** Page End */
+            page_end: number | null;
+            /** Page Start */
+            page_start: number | null;
+            /** Requires Review */
+            requires_review: boolean;
+            /** Row Start */
+            row_start: number | null;
+            /** Sheet Name */
+            sheet_name: string | null;
+            /** Supplier Name */
+            supplier_name: string | null;
+            /** Total */
+            total: string | null;
         };
         /** JobListItem */
         JobListItem: {
@@ -861,6 +1071,28 @@ export interface components {
             /** Total */
             total: number;
         };
+        /** Page[HistoryListItem] */
+        Page_HistoryListItem_: {
+            /** Items */
+            items: components["schemas"]["HistoryListItem"][];
+            /** Page */
+            page: number;
+            /** Page Size */
+            page_size: number;
+            /** Total */
+            total: number;
+        };
+        /** Page[InvoiceSearchItem] */
+        Page_InvoiceSearchItem_: {
+            /** Items */
+            items: components["schemas"]["InvoiceSearchItem"][];
+            /** Page */
+            page: number;
+            /** Page Size */
+            page_size: number;
+            /** Total */
+            total: number;
+        };
         /** Page[JobListItem] */
         Page_JobListItem_: {
             /** Items */
@@ -872,10 +1104,43 @@ export interface components {
             /** Total */
             total: number;
         };
+        /** Page[TextHitOut] */
+        Page_TextHitOut_: {
+            /** Items */
+            items: components["schemas"]["TextHitOut"][];
+            /** Page */
+            page: number;
+            /** Page Size */
+            page_size: number;
+            /** Total */
+            total: number;
+        };
         /** Page[ValidationErrorOut] */
         Page_ValidationErrorOut_: {
             /** Items */
             items: components["schemas"]["ValidationErrorOut"][];
+            /** Page */
+            page: number;
+            /** Page Size */
+            page_size: number;
+            /** Total */
+            total: number;
+        };
+        /** Page[VerificationResultOut] */
+        Page_VerificationResultOut_: {
+            /** Items */
+            items: components["schemas"]["VerificationResultOut"][];
+            /** Page */
+            page: number;
+            /** Page Size */
+            page_size: number;
+            /** Total */
+            total: number;
+        };
+        /** Page[VerificationRunOut] */
+        Page_VerificationRunOut_: {
+            /** Items */
+            items: components["schemas"]["VerificationRunOut"][];
             /** Page */
             page: number;
             /** Page Size */
@@ -924,12 +1189,66 @@ export interface components {
             /** Severity */
             severity: string;
         };
+        /** SemanticHit */
+        SemanticHit: {
+            /** Chunk Index */
+            chunk_index: number;
+            /** Content */
+            content: string;
+            /**
+             * Document Id
+             * Format: uuid
+             */
+            document_id: string;
+            /** Document Name */
+            document_name: string;
+            /** Page Number */
+            page_number: number;
+            /** Score */
+            score: number;
+        };
+        /** SemanticSearchOut */
+        SemanticSearchOut: {
+            /** Model */
+            model: string;
+            /** Query */
+            query: string;
+            /** Results */
+            results: components["schemas"]["SemanticHit"][];
+        };
+        /** SnippetPart */
+        SnippetPart: {
+            /** Highlight */
+            highlight: boolean;
+            /** Text */
+            text: string;
+        };
         /** StatusCount */
         StatusCount: {
             /** Count */
             count: number;
             /** Status */
             status: string;
+        };
+        /** TextHitOut */
+        TextHitOut: {
+            /**
+             * Document Id
+             * Format: uuid
+             */
+            document_id: string;
+            /** Document Name */
+            document_name: string;
+            /** File Type */
+            file_type: string;
+            /** Page Number */
+            page_number: number;
+            /** Rank */
+            rank: number;
+            /** Sheet Name */
+            sheet_name: string | null;
+            /** Snippet */
+            snippet: components["schemas"]["SnippetPart"][];
         };
         /** UploadError */
         UploadError: {
@@ -1004,6 +1323,100 @@ export interface components {
             rule_code: string;
             /** Severity */
             severity: string;
+        };
+        /** VerificationRequest */
+        VerificationRequest: {
+            /**
+             * Left Document Id
+             * Format: uuid
+             */
+            left_document_id: string;
+            /**
+             * Right Document Id
+             * Format: uuid
+             */
+            right_document_id: string;
+        };
+        /** VerificationResultOut */
+        VerificationResultOut: {
+            /** Discrepancies */
+            discrepancies: components["schemas"]["Discrepancy"][] | null;
+            /** Id */
+            id: number;
+            /** Left Invoice Id */
+            left_invoice_id: string | null;
+            /** Left Ref */
+            left_ref: {
+                [key: string]: unknown;
+            } | null;
+            /**
+             * Outcome
+             * @enum {string}
+             */
+            outcome: "matched" | "needs_review" | "unmatched_left" | "unmatched_right" | "duplicate_left" | "duplicate_right";
+            /** Requires Review */
+            requires_review: boolean;
+            /** Right Invoice Id */
+            right_invoice_id: string | null;
+            /** Right Ref */
+            right_ref: {
+                [key: string]: unknown;
+            } | null;
+            /** Score */
+            score: number | null;
+            /** Score Breakdown */
+            score_breakdown: {
+                [key: string]: number;
+            } | null;
+        };
+        /** VerificationRunOut */
+        VerificationRunOut: {
+            /** Config */
+            config: {
+                [key: string]: unknown;
+            };
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Error Message */
+            error_message: string | null;
+            /** Finished At */
+            finished_at: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "pdf_pdf" | "pdf_spreadsheet";
+            /**
+             * Left Document Id
+             * Format: uuid
+             */
+            left_document_id: string;
+            /** Left Document Name */
+            left_document_name?: string | null;
+            /**
+             * Right Document Id
+             * Format: uuid
+             */
+            right_document_id: string;
+            /** Right Document Name */
+            right_document_name?: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "queued" | "processing" | "completed" | "failed";
+            /** Summary */
+            summary: {
+                [key: string]: unknown;
+            } | null;
         };
     };
     responses: never;
@@ -1531,6 +1944,49 @@ export interface operations {
             };
         };
     };
+    list_history_api_v1_history_get: {
+        parameters: {
+            query?: {
+                event?: string | null;
+                document_id?: string | null;
+                page?: number;
+                page_size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_HistoryListItem_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Internal error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     get_invoice_api_v1_invoices__invoice_id__get: {
         parameters: {
             query?: never;
@@ -1737,6 +2193,155 @@ export interface operations {
             };
         };
     };
+    search_invoices_api_v1_search_invoices_get: {
+        parameters: {
+            query?: {
+                invoice_number?: string | null;
+                supplier?: string | null;
+                customer?: string | null;
+                document_name?: string | null;
+                date_from?: string | null;
+                date_to?: string | null;
+                status?: ("queued" | "processing" | "completed" | "requires_review" | "failed") | null;
+                currency?: string | null;
+                requires_review?: boolean | null;
+                document_id?: string | null;
+                page?: number;
+                page_size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_InvoiceSearchItem_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Internal error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    search_semantic_api_v1_search_semantic_get: {
+        parameters: {
+            query: {
+                q: string;
+                k?: number;
+                min_score?: number;
+                document_id?: string[] | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SemanticSearchOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Internal error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Semantic search turned off */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    search_text_api_v1_search_text_get: {
+        parameters: {
+            query: {
+                /** @description Words, "quoted phrases", or -excluded */
+                q: string;
+                document_id?: string | null;
+                file_type?: ("pdf" | "jpg" | "png" | "tiff" | "xlsx" | "xls" | "csv") | null;
+                status?: ("queued" | "processing" | "completed" | "requires_review" | "failed") | null;
+                page?: number;
+                page_size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_TextHitOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Internal error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     stats_api_v1_stats_get: {
         parameters: {
             query?: never;
@@ -1753,6 +2358,211 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DashboardStats"];
+                };
+            };
+            /** @description Internal error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    list_verifications_api_v1_verifications_get: {
+        parameters: {
+            query?: {
+                document_id?: string | null;
+                page?: number;
+                page_size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_VerificationRunOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Internal error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    create_verification_api_v1_verifications_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VerificationRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VerificationRunOut"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description A document is not processed yet */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Invalid combination or too many invoices */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Internal error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_verification_api_v1_verifications__run_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VerificationRunOut"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Internal error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    list_verification_results_api_v1_verifications__run_id__results_get: {
+        parameters: {
+            query?: {
+                outcome?: ("matched" | "needs_review" | "unmatched_left" | "unmatched_right" | "duplicate_left" | "duplicate_right") | null;
+                requires_review?: boolean | null;
+                page?: number;
+                page_size?: number;
+            };
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_VerificationResultOut_"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
             /** @description Internal error */

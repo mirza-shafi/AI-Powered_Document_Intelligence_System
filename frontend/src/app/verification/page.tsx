@@ -1,5 +1,16 @@
-import { PagePlaceholder } from "@/components/shell/page-placeholder";
+import type { Metadata } from "next";
+import { Suspense } from "react";
 
+import { Loading } from "@/components/ui/data";
+import { VerificationView } from "@/components/views/verification";
+
+export const metadata: Metadata = { title: "Cross-verification · Document Intelligence" };
+
+// The view reads URL state on the client, so it renders inside a Suspense boundary.
 export default function Page() {
-  return <PagePlaceholder title="Cross-Verification" purpose="PDF-to-PDF and PDF-to-Excel/CSV matching results." />;
+  return (
+    <Suspense fallback={<Loading />}>
+      <VerificationView />
+    </Suspense>
+  );
 }
