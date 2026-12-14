@@ -1,0 +1,124 @@
+# Environment report
+
+Recorded 2026-12-14 during Phase 1. Every result below comes from a command run in this session; the raw output is in `test_results.md`. Nothing here is estimated.
+
+## 1. Host
+
+| Item | Value |
+|---|---|
+| OS | macOS 27.2.1 (build 26B131) |
+| CPU / arch | Apple M1, arm64, 8 cores |
+| Memory | 8 GB (8,589,934,592 bytes) |
+| Python | 3.14.7 (Homebrew default), 3.11.14 and 3.12 also installed. **3.11.14 used** |
+| pip | 26.2.1 (for 3.14). uv 0.13.6 used for venvs and locking |
+| Node / npm | v25.2.0 / 11.18.0 (the frontend image uses Node 22.21.1) |
+| Docker | 29.0.1, Docker Desktop VM: linux/aarch64, 8 CPUs, 3.83 GiB memory |
+| Docker Compose | v2.40.3-desktop.1 |
+| Git | 2.51.2 |
+| Tesseract | not installed |
+
+Platforms: **macOS arm64** (native venv) and **Linux arm64** (Docker image) were tested. **Linux amd64 was not tested** and stays unverified.
+
+Global Python was not touched. The dependency checks ran in a temporary uv venv outside the repo (deleted with the session scratch space).
+
+## 2. Dependency matrix
+
+"Runtime test" means the package did real work, not just an import.
+
+| Package | Version | Install macOS arm64 | Install Linux arm64 (image) | Runtime test | Decision |
+|---|---|---|---|---|---|
+| fastapi | 0.168.0 | OK | OK | App serves `/health`, `/ready`, `/docs` | Pinned |
+| pydantic / pydantic-settings | 2.14.4 / 2.16.4 | OK | OK | Settings tests pass | Pinned |
+| sqlalchemy | 2.1.10 | OK | OK | Models + migration parity test | Pinned |
+| alembic | 1.20.1 | OK | OK | upgrade / downgrade / re-upgrade | Pinned |
+| psycopg[binary] | 3.3.10 | OK | OK | Real connection to Postgres 17 | Pinned |
+| pgvector (python) | 0.5.1 | OK | OK | `vector(384)` column, cosine query | Pinned |
+| celery | 5.6.3 | OK | OK | Worker round trip (`system.ping`) | Pinned |
+| redis (client, for Valkey) | 8.2.0 | OK | OK | Readiness ping | Pinned |
+| groq | 1.7.0 | OK | OK | Import only (no API key) | Pinned, **API not verified** |
+| pymupdf | 2.2 | OK | OK | Synthetic 3-page PDF, text extracted | Pinned |
+| pandas | 3.1.2 | OK | OK | Import only | Pinned |
+| openpyxl | 3.1.5 | OK | OK | Import only | Pinned |
+| xlrd | 2.0.2 | OK | OK | Import only | Pinned |
+| charset-normalizer | 3.5.3 | OK | OK | Import only | Pinned |
+| rapidfuzz | 3.14.7 | OK | OK | Import only | Pinned |
+| pillow | 13.0.0 | OK | OK | Rendered the OCR test image | Pinned |
+| opencv-python-headless | 5.1.0.95 | OK | OK | Import (cv2 5.1.0 in image) | Pinned |
+| rapidocr | 3.10.1 | OK | OK | OCR 4/4 lines, see §3 | **Selected OCR engine** |
+| onnxruntime | 1.32.0 | OK | OK | Used by RapidOCR | Pinned |
+| sentence-transformers | 6.3.0 | OK | OK | 384-dim embedding, see §4 | Pinned |
+| torch | 2.15.0 (`+cpu` in image) | OK | OK (CPU index) | Used by sentence-transformers | Pinned, CPU-only |
+| numpy | 2.3.5 (venv) / 2.4.6 (image) | OK | OK | Indirect | Lock resolves 2.4.6 without Paddle |
+| paddlepaddle | 3.3.1 (macOS) / 3.2.2 (Linux) | OK | 3.3.1: **no aarch64 wheel**; 3.2.2: OK | Linux: **segfault** | Rejected |
+| paddleocr | 3.8.0 | OK | OK | macOS 4/4 lines; Linux crashed | Rejected |
+
+Pins: `backend/requirements.in` (direct dependencies) and `backend/requirements.txt` (full universal lock, 116 pins, compiled with `uv pip compile --universal --python-version 3.11 --torch-backend cpu`). Dev tools are in `requirements-dev.txt` (pytest 9.1.0, httpx 0.29.0, ruff 0.15.0); httpx had to be raised from 0.28.1 to match the runtime lock.
+
+## 3. OCR verification
+
+Test image: 900x360 PNG drawn with Pillow, 4 known lines ("INVOICE INV-001", "Subtotal 100.00", "Tax 10.00", "Total 110.00 USD"), CPU only.
+
+| Engine | Platform | Lines matched | Mean confidence | First run | Warm init / infer | Peak RSS | Model files |
+|---|---|---|---|---|---|---|---|
+| PaddleOCR 3.8.0 + paddle 3.3.1 | macOS arm64 | 4/4 | 0.9998 | 56 s (53 s init incl. download) | 6.7 s / 2.2 s | 1,042 MB | 133 MB downloaded to PaddleX cache |
+| RapidOCR 3.10.1 | macOS arm64 | 4/4 | 0.9907 | 6.0 s | 0.7 s / 0.6 s | 463 MB | 31 MB inside the wheel |
+| PaddleOCR 3.8.0 + paddle 3.3.1 | Linux arm64 (`python:3.11.14-slim-bookworm`) | — | — | `No matching distribution found for paddlepaddle==3.3.1`; newest aarch64 wheel on PyPI is 3.2.2 | — | — | — |
+| PaddleOCR 3.8.0 + paddle 3.2.2 | Linux arm64, container memory 3 GB | — | — | Installed in 79 s; `FatalError: Segmentation fault` on 2 of 2 runs | — | — | — |
+| RapidOCR 3.10.1 | Linux arm64 (clean slim container) | 4/4 | 0.9970 | — | 0.6 s / 1.5 s | — | — |
+| RapidOCR 3.10.1 | Linux arm64 (`docintel-backend:local`) | 4/4 | 0.9970 | — | 1.0 s / 1.6–2.3 s | 355 MB | PP-OCRv6 small det/rec + cls, bundled |
+
+**Decision.** RapidOCR is the default and the only engine in `requirements.txt` (ADR-003). Tesseract is the documented fallback and is not installed. The `OcrEngine` interface is defined in `backend/app/services/document_processing/ocr.py` with no implementation yet.
+
+**Workaround / blocker log.** PaddleOCR on Linux arm64 took about 10 minutes of its 20-minute timebox before the segfault. Not investigated further: it may be memory or the aarch64 build, but the platform version skew alone was reason enough to switch.
+
+## 4. Embeddings
+
+| Check | macOS arm64 (venv) | Linux arm64 (image, `model_cache` volume) |
+|---|---|---|
+| Model | sentence-transformers/all-MiniLM-L6-v2 | same |
+| Dimension | 384 | 384 |
+| First load (includes download) | 58.4 s | 42.2 s |
+| Second load (cached) | 6.4 s | 13.5 s |
+| Encode one sentence | 0.13–0.16 s | 0.21–0.62 s |
+| Download size on disk | 87 MB (`HF_HOME`) | 88 MB in `/models/sentence-transformers` |
+| Peak RSS | — | 574–595 MB |
+
+Caching: the image sets `HF_HOME=/models/huggingface` and `SENTENCE_TRANSFORMERS_HOME=/models/sentence-transformers`, both on the `model_cache` named volume shared by backend and worker. The second run did not download again. The weights are not baked into the image.
+
+## 5. PostgreSQL
+
+- Image `pgvector/pgvector:0.8.1-pg17-bookworm`; extension `vector` 0.8.1 created by migration 0001.
+- psycopg 3.3.10 connects from the backend, worker and test containers over the internal `data` network.
+
+## 6. Docker images
+
+| Image | Size (as reported by `docker image ls`) |
+|---|---|
+| docintel-backend:local (API, worker, migrate) | 2.3 GB |
+| docintel-backend:dev (adds pytest, httpx, ruff, tests) | 2.34 GB |
+| docintel-frontend:local (Next.js standalone) | 290 MB |
+| pgvector/pgvector:0.8.1-pg17-bookworm | 646 MB |
+| valkey/valkey:8.1.4-alpine3.22 | 70.1 MB |
+
+The backend image is large mostly because of PyTorch, transformers and ONNX Runtime. A cold build took about 3 minutes on this machine; a rebuild after app-code changes reuses the dependency layer.
+
+## 7. Groq
+
+**NOT VERIFIED: GROQ_API_KEY is not configured.**
+
+| Check | Result |
+|---|---|
+| Key present in environment | No |
+| Model list / `openai/gpt-oss-120b` availability | Not run |
+| Strict `json_schema` structured output | Not run |
+| Synthetic extraction (INV-001, 100.00 + 10.00 = 110.00 USD) | Not run |
+| Token usage / `x-ratelimit-*` headers | Not observed |
+| Free-tier quota | Not confirmed. A successful call would not prove it either; this needs Groq's docs or the account console |
+| SDK | `groq==1.7.0` installs and imports on both platforms |
+
+To verify later: put the key in `.env` (never commit it) and repeat these checks. Billing must stay disabled.
+
+## 8. Known environment risks
+
+- Docker Desktop has 3.83 GiB. Embeddings (about 0.6 GB per process) plus OCR (about 0.35 GB) per worker process means `WORKER_CONCURRENCY` above 2 may run out of memory. Measure in Phase 2.
+- Linux amd64 is untested. The lock includes amd64 wheels and `+cpu` torch for non-macOS platforms, but no build was run.
