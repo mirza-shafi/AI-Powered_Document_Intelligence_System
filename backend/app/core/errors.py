@@ -29,9 +29,7 @@ class AppError(Exception):
 
 
 def _response(status: int, code: str, message: str, details: list[dict[str, Any]] | None = None) -> JSONResponse:
-    body = ErrorResponse(
-        error=ErrorBody(code=code, message=message, request_id=request_id_ctx.get(), details=details)
-    )
+    body = ErrorResponse(error=ErrorBody(code=code, message=message, request_id=request_id_ctx.get(), details=details))
     return JSONResponse(status_code=status, content=body.model_dump(exclude_none=True))
 
 

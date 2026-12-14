@@ -57,9 +57,7 @@ class VerificationResult(CreatedAtMixin, Base):
     __table_args__ = (
         CheckConstraint(in_check("outcome", VERIFICATION_OUTCOMES), name="outcome"),
         CheckConstraint("score IS NULL OR (score >= 0 AND score <= 1)", name="score_range"),
-        CheckConstraint(
-            "left_invoice_id IS NOT NULL OR right_invoice_id IS NOT NULL", name="has_side"
-        ),
+        CheckConstraint("left_invoice_id IS NOT NULL OR right_invoice_id IS NOT NULL", name="has_side"),
         Index("ix_verification_results_run_id_outcome", "run_id", "outcome"),
     )
 

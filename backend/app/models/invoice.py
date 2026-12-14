@@ -34,12 +34,8 @@ class Invoice(TimestampMixin, Base):
     __tablename__ = "invoices"
     __table_args__ = (
         CheckConstraint("page_start IS NULL OR page_start >= 1", name="page_start_pos"),
-        CheckConstraint(
-            "page_end IS NULL OR page_start IS NULL OR page_end >= page_start", name="page_range"
-        ),
-        CheckConstraint(
-            "row_end IS NULL OR row_start IS NULL OR row_end >= row_start", name="row_range"
-        ),
+        CheckConstraint("page_end IS NULL OR page_start IS NULL OR page_end >= page_start", name="page_range"),
+        CheckConstraint("row_end IS NULL OR row_start IS NULL OR row_end >= row_start", name="row_range"),
         CheckConstraint("currency IS NULL OR currency ~ '^[A-Z]{3}$'", name="currency_iso"),
         CheckConstraint("version >= 1", name="version_pos"),
         Index("ix_invoices_document_id", "document_id"),

@@ -19,9 +19,7 @@ def check_database() -> tuple[CheckStatus, CheckStatus]:
     try:
         with get_engine().connect() as conn:
             conn.execute(text("SELECT 1"))
-            has_vector = conn.execute(
-                text("SELECT 1 FROM pg_extension WHERE extname = 'vector'")
-            ).scalar_one_or_none()
+            has_vector = conn.execute(text("SELECT 1 FROM pg_extension WHERE extname = 'vector'")).scalar_one_or_none()
         return "ok", ("ok" if has_vector else "fail")
     except Exception as exc:  # noqa: BLE001 - any failure means "not ready"
         logger.warning("readiness_db_failed", extra={"error_type": type(exc).__name__})
@@ -30,9 +28,7 @@ def check_database() -> tuple[CheckStatus, CheckStatus]:
 
 def check_queue() -> CheckStatus:
     try:
-        client = redis.Redis.from_url(
-            get_settings().valkey_url, socket_connect_timeout=2, socket_timeout=2
-        )
+        client = redis.Redis.from_url(get_settings().valkey_url, socket_connect_timeout=2, socket_timeout=2)
         try:
             return "ok" if client.ping() else "fail"
         finally:

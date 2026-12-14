@@ -1,10 +1,13 @@
-"""OCR engine interface. Interface only in Phase 1; the RapidOCR implementation lands in Phase 2.
+"""OCR engine interface. The RapidOCR implementation is in rapidocr_engine.py.
 
 The default engine was chosen from observed results (see docs/decisions.md, ADR-003).
 """
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
+
+import cv2
+import numpy as np
 
 
 @dataclass(frozen=True, slots=True)
@@ -48,6 +51,13 @@ class OcrEngine(ABC):
     @abstractmethod
     def recognize(self, image: bytes) -> OcrResult:
         """Run OCR on an encoded image (PNG/JPEG/TIFF frame). Must not keep the image after returning."""
+
+    def recognize_array(self, arr: np.ndarray) -> OcrResult:
+        """Run OCR on a decoded grayscale or BGR array. Default: PNG-encode and call recognize()."""
+        ok, buf = cv2.imencode(".png", arr)
+        if not ok:
+            raise OcrError("OCR_FAILED", "Image could not be encoded")
+        return self.recognize(buf.tobytes())
 
     def warmup(self) -> None:  # noqa: B027 - optional hook
         """Load model weights ahead of the first request. Optional."""

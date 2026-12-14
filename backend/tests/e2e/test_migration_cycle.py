@@ -37,7 +37,8 @@ def test_upgrade_matches_models_and_constraints_hold(disposable_db_url: str) -> 
             doc_id = uuid.uuid4()
             conn.execute(
                 text(
-                    "INSERT INTO documents (id, original_filename, stored_path, file_type, mime_type, size_bytes, sha256) "
+                    "INSERT INTO documents"
+                    " (id, original_filename, stored_path, file_type, mime_type, size_bytes, sha256) "
                     "VALUES (:id, 'synthetic.pdf', :p, 'pdf', 'application/pdf', 10, :h)"
                 ),
                 {"id": doc_id, "p": f"uploads/{doc_id}.pdf", "h": "a" * 64},
@@ -56,7 +57,8 @@ def test_upgrade_matches_models_and_constraints_hold(disposable_db_url: str) -> 
             vec = "[" + ",".join(["0.1"] * 384) + "]"
             conn.execute(
                 text(
-                    "INSERT INTO document_embeddings (document_id, page_number, chunk_index, content, embedding, model_name) "
+                    "INSERT INTO document_embeddings"
+                    " (document_id, page_number, chunk_index, content, embedding, model_name) "
                     "VALUES (:d, 1, 0, 'chunk', CAST(:v AS vector), 'all-MiniLM-L6-v2')"
                 ),
                 {"d": doc_id, "v": vec},
@@ -67,14 +69,19 @@ def test_upgrade_matches_models_and_constraints_hold(disposable_db_url: str) -> 
             assert dist == pytest.approx(0.0, abs=1e-6)
 
         bad_rows = [
-            ("INSERT INTO documents (original_filename, stored_path, file_type, mime_type, size_bytes, sha256) "
-             "VALUES ('x.exe', 'u/x', 'exe', 'x', 1, :h)"),
-            ("INSERT INTO documents (original_filename, stored_path, file_type, mime_type, size_bytes, sha256) "
-             "VALUES ('x.pdf', 'u/y', 'pdf', 'x', 1, 'not-a-hash')"),
-            ("INSERT INTO invoices (document_id, currency) "
-             "VALUES ((SELECT id FROM documents LIMIT 1), 'usd')"),
-            ("INSERT INTO invoices (document_id, page_start, page_end) "
-             "VALUES ((SELECT id FROM documents LIMIT 1), 3, 2)"),
+            (
+                "INSERT INTO documents (original_filename, stored_path, file_type, mime_type, size_bytes, sha256) "
+                "VALUES ('x.exe', 'u/x', 'exe', 'x', 1, :h)"
+            ),
+            (
+                "INSERT INTO documents (original_filename, stored_path, file_type, mime_type, size_bytes, sha256) "
+                "VALUES ('x.pdf', 'u/y', 'pdf', 'x', 1, 'not-a-hash')"
+            ),
+            ("INSERT INTO invoices (document_id, currency) VALUES ((SELECT id FROM documents LIMIT 1), 'usd')"),
+            (
+                "INSERT INTO invoices (document_id, page_start, page_end) "
+                "VALUES ((SELECT id FROM documents LIMIT 1), 3, 2)"
+            ),
         ]
         for sql in bad_rows:
             with pytest.raises(IntegrityError), engine.begin() as conn:

@@ -34,6 +34,12 @@ class Settings(BaseSettings):
     groq_model: str = "openai/gpt-oss-120b"
     llm_timeout_seconds: float = Field(60, gt=0)
     llm_max_retries: int = Field(3, ge=0, le=10)
+    # json_schema (strict, verified on Groq) or json_object (JSON mode + Pydantic validation only).
+    llm_structured_mode: Literal["json_schema", "json_object"] = "json_schema"
+    # Per-call cap on document text sent to the LLM (~4 chars per token; free tier allows 8k tokens/min).
+    llm_max_input_chars: int = Field(12000, ge=1000, le=200000)
+    llm_max_backoff_seconds: float = Field(60, gt=0)
+    llm_cache_ttl_seconds: int = Field(7 * 24 * 3600, ge=0)
 
     # Processing
     ocr_engine: Literal["rapidocr"] = "rapidocr"
@@ -42,6 +48,13 @@ class Settings(BaseSettings):
     upload_dir: str = "/app/storage/uploads"
     max_upload_mb: int = Field(100, ge=1, le=2048)
     pdf_batch_size: int = Field(20, ge=1, le=500)
+    max_pdf_pages: int = Field(2000, ge=1, le=20000)
+    ocr_render_dpi: int = Field(200, ge=72, le=400)
+    # Page needs at least this many usable characters to count as digital text.
+    pdf_min_text_chars: int = Field(30, ge=0)
+    max_image_pixels: int = Field(60_000_000, ge=1_000_000)  # decompression-bomb guard
+    max_spreadsheet_rows: int = Field(200_000, ge=1)
+    max_zip_uncompressed_mb: int = Field(500, ge=1)  # XLSX zip-bomb guard
 
     # Validation and cross-verification
     validation_rounding_tolerance: Decimal = Field(Decimal("0.01"), ge=0)
