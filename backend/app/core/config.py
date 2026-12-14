@@ -1,0 +1,94 @@
+"""Typed application settings, loaded from environment variables (and an optional .env)."""
+
+from decimal import Decimal
+from functools import lru_cache
+from typing import Literal
+
+from pydantic import Field, SecretStr, field_validator, model_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+
+    # App
+    app_env: Literal["development", "test", "production"] = "development"
+    log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
+    backend_host: str = "0.0.0.0"
+    backend_port: int = Field(8000, ge=1, le=65535)
+    cors_origins: list[str] = Field(default_factory=lambda: ["http://localhost:3000"])
+
+    # Database
+    database_url: str = "postgresql+psycopg://docintel:change-me-local-only@localhost:5432/docintel"
+    db_pool_size: int = Field(5, ge=1)
+    db_connect_timeout_seconds: int = Field(5, ge=1)
+
+    # Queue
+    valkey_url: str = "redis://localhost:6379/0"
+    celery_broker_url: str = "redis://localhost:6379/0"
+    celery_result_backend: str = "redis://localhost:6379/1"
+    worker_concurrency: int = Field(2, ge=1, le=16)
+
+    # LLM. SecretStr keeps the key out of repr() and logs.
+    groq_api_key: SecretStr | None = None
+    groq_model: str = "openai/gpt-oss-120b"
+    llm_timeout_seconds: float = Field(60, gt=0)
+    llm_max_retries: int = Field(3, ge=0, le=10)
+
+    # Processing
+    ocr_engine: Literal["rapidocr"] = "rapidocr"
+    embedding_model: str = "sentence-transformers/all-MiniLM-L6-v2"
+    model_cache_dir: str = "/models"
+    upload_dir: str = "/app/storage/uploads"
+    max_upload_mb: int = Field(100, ge=1, le=2048)
+    pdf_batch_size: int = Field(20, ge=1, le=500)
+
+    # Validation and cross-verification
+    validation_rounding_tolerance: Decimal = Field(Decimal("0.01"), ge=0)
+    verify_weight_invoice_number: float = Field(0.5, ge=0, le=1)
+    verify_weight_supplier: float = Field(0.2, ge=0, le=1)
+    verify_weight_date: float = Field(0.1, ge=0, le=1)
+    verify_weight_total: float = Field(0.2, ge=0, le=1)
+    verify_date_window_days: int = Field(3, ge=0)
+    verify_auto_match_threshold: float = Field(0.85, ge=0, le=1)
+    verify_review_threshold: float = Field(0.6, ge=0, le=1)
+
+    @field_validator("groq_api_key", mode="before")
+    @classmethod
+    def _empty_key_is_none(cls, v: object) -> object:
+        return None if v in ("", None) else v
+
+    @field_validator("cors_origins")
+    @classmethod
+    def _no_wildcard_origin(cls, v: list[str]) -> list[str]:
+        # An explicit allowlist is required; "*" would defeat same-origin protection.
+        if any(o.strip() == "*" for o in v):
+            raise ValueError("CORS_ORIGINS must be an explicit list of origins, not '*'")
+        return [o.strip() for o in v if o.strip()]
+
+    @model_validator(mode="after")
+    def _check_verification_config(self) -> "Settings":
+        total = (
+            self.verify_weight_invoice_number
+            + self.verify_weight_supplier
+            + self.verify_weight_date
+            + self.verify_weight_total
+        )
+        if abs(total - 1.0) > 1e-6:
+            raise ValueError("cross-verification weights must sum to 1.0")
+        if self.verify_review_threshold > self.verify_auto_match_threshold:
+            raise ValueError("VERIFY_REVIEW_THRESHOLD must not exceed VERIFY_AUTO_MATCH_THRESHOLD")
+        return self
+
+    @property
+    def max_upload_bytes(self) -> int:
+        return self.max_upload_mb * 1024 * 1024
+
+    @property
+    def groq_configured(self) -> bool:
+        return self.groq_api_key is not None
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

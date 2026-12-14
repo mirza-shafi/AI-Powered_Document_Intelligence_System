@@ -1,0 +1,63 @@
+"""Consistent error response schema and exception handlers.
+
+Clients always receive {"error": {"code", "message", "request_id", "details"?}}.
+Internal details (stack traces, SQL, paths) are logged server-side only.
+"""
+
+import logging
+from typing import Any
+
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from starlette.exceptions import HTTPException as StarletteHTTPException
+
+from app.core.logging import request_id_ctx
+from app.schemas.errors import ErrorBody, ErrorResponse
+
+logger = logging.getLogger(__name__)
+
+
+class AppError(Exception):
+    """Domain error with a stable machine-readable code and a client-safe message."""
+
+    def __init__(self, code: str, message: str, status_code: int = 400) -> None:
+        super().__init__(message)
+        self.code = code
+        self.message = message
+        self.status_code = status_code
+
+
+def _response(status: int, code: str, message: str, details: list[dict[str, Any]] | None = None) -> JSONResponse:
+    body = ErrorResponse(
+        error=ErrorBody(code=code, message=message, request_id=request_id_ctx.get(), details=details)
+    )
+    return JSONResponse(status_code=status, content=body.model_dump(exclude_none=True))
+
+
+async def _app_error(_: Request, exc: AppError) -> JSONResponse:
+    return _response(exc.status_code, exc.code, exc.message)
+
+
+async def _http_error(_: Request, exc: StarletteHTTPException) -> JSONResponse:
+    code = {404: "not_found", 405: "method_not_allowed"}.get(exc.status_code, "http_error")
+    message = exc.detail if isinstance(exc.detail, str) else "Request failed"
+    return _response(exc.status_code, code, message)
+
+
+async def _validation_error(_: Request, exc: RequestValidationError) -> JSONResponse:
+    # Only location and message: the rejected input value is never echoed back.
+    details = [{"loc": [str(p) for p in e.get("loc", ())], "msg": e.get("msg", "")} for e in exc.errors()]
+    return _response(422, "validation_error", "Request validation failed", details)
+
+
+async def _unhandled(_: Request, exc: Exception) -> JSONResponse:
+    logger.exception("unhandled_error", extra={"error_type": type(exc).__name__})
+    return _response(500, "internal_error", "An unexpected error occurred")
+
+
+def register_exception_handlers(app: FastAPI) -> None:
+    app.add_exception_handler(AppError, _app_error)  # type: ignore[arg-type]
+    app.add_exception_handler(StarletteHTTPException, _http_error)  # type: ignore[arg-type]
+    app.add_exception_handler(RequestValidationError, _validation_error)  # type: ignore[arg-type]
+    app.add_exception_handler(Exception, _unhandled)
