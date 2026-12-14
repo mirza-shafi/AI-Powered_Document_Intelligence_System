@@ -2,45 +2,45 @@
 
 Sources: **PDF** = the assessment brief (Task n, Deliverable n, or Scenario). **RULES** = `CLAUDE.md`. Statuses: Not done, Partial, Done-unverified, Done-verified. A status changes only when something was implemented, and Done-verified only when a test or command was observed passing (see `test_results.md`).
 
-Status after Phase 1 (123 requirements): 23 Done-verified, 3 Done-unverified, 39 Partial, 58 Not done.
+Status after Phase 2 (123 requirements): 55 Done-verified, 3 Done-unverified, 27 Partial, 38 Not done. (After Phase 1: 23, 3, 39, 58.)
 
 ## Document processing (DOC)
 
 | Requirement ID | Source | Requirement | Implementation Phase | Status | Source Files | Tests | Known Limitations |
 |---|---|---|---|---|---|---|---|
 | DOC-01 | PDF T1 | Accept multiple files per upload | 2 | Not done | | | |
-| DOC-02 | PDF T1, RULES | Formats: PDF, JPG/JPEG, PNG, TIFF (multi-frame), XLSX, XLS, CSV | 2 | Partial | `models/enums.py` (`FILE_TYPES`), `models/document.py` CHECK | `test_migration_cycle.py` (rejects `exe`) | Only the DB constraint exists |
-| DOC-03 | RULES | Validate extension, MIME, magic bytes; configurable max size | 2 | Partial | `core/config.py` (`MAX_UPLOAD_MB`) | `test_config.py` | Only the size setting exists |
-| DOC-04 | RULES | Sanitize filenames; server-generated storage paths; SHA-256 on upload | 2 | Partial | `models/document.py` (`stored_path` unique, `sha256` CHECK) | `test_migration_cycle.py` | Schema only |
-| DOC-05 | PDF T1 | Extract text from digital PDFs | 2 | Not done | | | PyMuPDF verified in spike only |
-| DOC-06 | PDF T1, RULES | Multi-page PDFs page by page with bounded memory (~1,000 pages, batch size) | 2 | Not done | `core/config.py` (`PDF_BATCH_SIZE`) | | |
-| DOC-07 | RULES | Per-page digital vs OCR heuristic; hybrid PDFs; don't OCR pages with usable text | 2 | Not done | | | |
-| DOC-08 | PDF T1 | OCR for scanned documents and images | 2 | Partial | `services/document_processing/ocr.py` (`OcrEngine` interface) | `test_ocr_interface.py`; RapidOCR spike (env report §3) | Interface only; engine chosen, not wired |
-| DOC-09 | PDF T1, RULES | Poor image quality: grayscale, deskew, denoise, contrast, upscale | 2 | Not done | | | |
-| DOC-10 | RULES | Record OCR confidence per page | 2 | Partial | `document_pages.ocr_confidence` | `test_migration_cycle.py` (parity) | Schema only |
-| DOC-11 | PDF T1, RULES | Parse spreadsheets: all sheets, keep sheet name and row numbers | 2 | Partial | `document_pages.sheet_name`, `invoices.sheet_name/row_*`, `invoice_line_items.source_*` | parity test | Schema only |
-| DOC-12 | RULES | CSV encoding and delimiter detection | 2 | Not done | | | charset-normalizer pinned |
-| DOC-13 | PDF T1, RULES | Corrupt / password-protected / unsupported files fail with a specific code, never a crash | 2 | Not done | `documents.error_code` | | |
-| DOC-14 | RULES | Per-page metadata: page no., method, char count, OCR confidence, duration, errors | 2 | Partial | `models/document.py` (`DocumentPage`) | parity test | Schema only |
+| DOC-02 | PDF T1, RULES | Formats: PDF, JPG/JPEG, PNG, TIFF (multi-frame), XLSX, XLS, CSV | 2 | Done-verified | `services/document_processing/pipeline.py`, `pdf.py`, `images.py`, `spreadsheet.py`; `models/enums.py` | `test_pdf_processing.py`, `test_ocr_images.py`, `test_spreadsheet_parsing.py`, `test_processing_pipeline.py` | Service level; the upload endpoint is not built |
+| DOC-03 | RULES | Validate extension, MIME, magic bytes; configurable max size | 2 | Done-verified | `services/document_processing/file_validation.py`; `MAX_UPLOAD_MB` | `test_file_validation.py` (33 cases) | Not yet called from an HTTP endpoint |
+| DOC-04 | RULES | Sanitize filenames; server-generated storage paths; SHA-256 on upload | 2 | Done-verified | `services/document_processing/file_validation.py`, `repositories/documents.py` | `test_file_validation.py`, `test_duplicate_upload_is_linked` | Not yet called from an HTTP endpoint |
+| DOC-05 | PDF T1 | Extract text from digital PDFs | 2 | Done-verified | `services/document_processing/pdf.py` | `test_digital_pages_are_not_ocred`, `test_hybrid_pdf_pages_persisted_and_searchable` | |
+| DOC-06 | PDF T1, RULES | Multi-page PDFs page by page with bounded memory (~1,000 pages, batch size) | 2 | Partial | `services/document_processing/pdf.py` (reopen per `PDF_BATCH_SIZE`, `store_shrink`), `service.py` (batched commits) | `test_batches_cover_every_page_once`, `test_page_limit` | 1,000-page memory/time benchmark NOT RUN (Phase 5) |
+| DOC-07 | RULES | Per-page digital vs OCR heuristic; hybrid PDFs; don't OCR pages with usable text | 2 | Done-verified | `services/document_processing/pdf.py` (`choose_method`), ADR-020 | `test_choose_method_heuristic` (6), `test_hybrid_pdf_ocrs_only_scanned_pages`, e2e hybrid test | Thresholds not tuned on labelled data |
+| DOC-08 | PDF T1 | OCR for scanned documents and images | 2 | Done-verified | `services/document_processing/rapidocr_engine.py`, `images.py`, `pdf.py` | `test_ocr_images.py` (real RapidOCR), e2e hybrid PDF | |
+| DOC-09 | PDF T1, RULES | Poor image quality: grayscale, deskew, denoise, contrast, upscale | 2 | Done-verified | `services/document_processing/preprocess.py`, ADR-021 | `test_estimate_skew_recovers_rotation` (5), `test_rapidocr_on_skewed_noisy_jpeg`, `test_low_resolution_input_is_upscaled` | Deskew range ±10° |
+| DOC-10 | RULES | Record OCR confidence per page | 2 | Done-verified | `services/document_processing/pdf.py`, `images.py`, `repositories/documents.py` | `test_rapidocr_reads_clean_invoice_text`, e2e hybrid PDF (stored value checked) | Mean of line confidences |
+| DOC-11 | PDF T1, RULES | Parse spreadsheets: all sheets, keep sheet name and row numbers | 2 | Done-verified | `services/document_processing/spreadsheet.py`, ADR-022 | `test_xlsx_all_sheets_with_row_numbers`, `test_xls_parsed_with_dates`, `test_workbook_pages_and_mapped_invoices_persisted` | |
+| DOC-12 | RULES | CSV encoding and delimiter detection | 2 | Done-verified | `services/document_processing/spreadsheet.py` | `test_csv_encoding_and_delimiter_detection` (4), `test_detect_delimiter_fallback` | |
+| DOC-13 | PDF T1, RULES | Corrupt / password-protected / unsupported files fail with a specific code, never a crash | 2 | Done-verified | `services/document_processing/errors.py` and all readers; `documents.error_code` | corrupt PDF/XLSX/XLS/JPEG, encrypted PDF and XLSX, unsupported/mismatched types (unit); `test_corrupt_file_records_error_code` (e2e) | Encrypted `.xls` relies on xlrd's message; no real encrypted `.xls` fixture |
+| DOC-14 | RULES | Per-page metadata: page no., method, char count, OCR confidence, duration, errors | 2 | Done-verified | `services/document_processing/types.py`, `service.py`, `repositories/documents.py` | `test_hybrid_pdf_pages_persisted_and_searchable`, `test_page_level_ocr_failure_does_not_stop_document` | |
 
 ## AI extraction (EXT)
 
 | Requirement ID | Source | Requirement | Implementation Phase | Status | Source Files | Tests | Known Limitations |
 |---|---|---|---|---|---|---|---|
-| EXT-01 | PDF T2 | Extract invoice no., date, supplier, customer, subtotal, tax, total, currency, line items | 2 | Partial | `models/invoice.py` (columns) | parity test | Schema only |
-| EXT-02 | PDF T2, RULES | Structured JSON validated with Pydantic | 2 | Not done | | | |
-| EXT-03 | PDF T2, RULES | Missing or uncertain values are null, never invented | 2 | Partial | all extracted columns nullable | parity test | Enforcement is in extraction logic, not built |
-| EXT-04 | RULES | Groq SDK behind `LLMProvider`; model, timeout, retries from env | 2 | Partial | `core/config.py` (`GROQ_*`, `LLM_*`) | `test_config.py` | No provider code |
-| EXT-05 | RULES | Verify `openai/gpt-oss-120b` availability and strict `json_schema` support | 1 | Not done | | | NOT VERIFIED: GROQ_API_KEY is not configured |
-| EXT-06 | RULES | Deterministic invoice boundary detection before the LLM; LLM only for ambiguous groups | 2 | Not done | | | |
-| EXT-07 | RULES | Multi-invoice documents; invoices spanning pages | 2 | Partial | `invoices.sequence_in_document`, `page_start/page_end` | `test_migration_cycle.py` (page range CHECK) | Schema only |
-| EXT-08 | RULES | One invoice-level unit per LLM call, never a whole document | 2 | Not done | | | |
-| EXT-09 | RULES | Source evidence (page + snippet) per field | 2 | Partial | `invoices.field_evidence` | parity test | Schema only |
-| EXT-10 | RULES | Spreadsheets: header-synonym column mapping first, LLM only if mapping fails | 2 | Not done | | | |
-| EXT-11 | RULES | Bounded retries, backoff + jitter, 429 retry-after, timeouts, one JSON repair retry | 2 | Not done | | | |
-| EXT-12 | RULES | Track tokens and request counts per job | 2 | Partial | `processing_jobs.llm_*` | parity test | Schema only |
-| EXT-13 | RULES | Cache by hash(input + prompt version + model) | 2 | Not done | | | |
-| EXT-14 | RULES | Prompt-injection defense (delimited data, untrusted-data system prompt, schema output) + tests | 2 | Not done | | | |
+| EXT-01 | PDF T2 | Extract invoice no., date, supplier, customer, subtotal, tax, total, currency, line items | 2 | Done-verified | `services/extraction/extractor.py`, `column_mapping.py`, `repositories/invoices.py` | `test_multi_invoice_hybrid_pdf_end_to_end` (real Groq), `test_extractor.py`, `test_column_mapping.py` | Accuracy on a labelled set NOT RUN (Phase 5) |
+| EXT-02 | PDF T2, RULES | Structured JSON validated with Pydantic | 2 | Done-verified | `services/extraction/schemas.py` (`LlmInvoice`, `INVOICE_JSON_SCHEMA`) | `test_schema_and_pydantic_model_agree`, real-Groq e2e | |
+| EXT-03 | PDF T2, RULES | Missing or uncertain values are null, never invented | 2 | Done-verified | `services/extraction/grounding.py`, `extractor.py`, ADR-024 | `test_invented_values_are_removed_by_grounding`, `test_missing_values_stay_null_and_flag_review`, `test_ambiguous_date_not_guessed` | Grounding checks presence, not position |
+| EXT-04 | RULES | Groq SDK behind `LLMProvider`; model, timeout, retries from env | 2 | Done-verified | `services/extraction/llm.py`, `core/config.py` | `test_llm_provider.py` (20), real-Groq e2e | |
+| EXT-05 | RULES | Verify `openai/gpt-oss-120b` availability and strict `json_schema` support | 1→2 | Done-verified | `scripts/verify_groq.py` | script output (`test_results.md`); real-Groq e2e | Free-tier status not confirmable via API |
+| EXT-06 | RULES | Deterministic invoice boundary detection before the LLM; LLM only for ambiguous groups | 2 | Done-verified | `services/extraction/boundaries.py`, ADR-023 | `test_boundaries.py` (18), real-Groq e2e | Rules tuned on synthetic layouts |
+| EXT-07 | RULES | Multi-invoice documents; invoices spanning pages | 2 | Done-verified | `services/extraction/boundaries.py`, `service.py` | `test_invoice_spanning_pages_with_page_markers`, real-Groq e2e ([1,2],[3]) | |
+| EXT-08 | RULES | One invoice-level unit per LLM call, never a whole document | 2 | Done-verified | `services/extraction/extractor.py`, `service.py` | `test_llm_fallback_resolves_only_ambiguous_group` (page 3 never sent), e2e request count | |
+| EXT-09 | RULES | Source evidence (page + snippet) per field | 2 | Done-verified | `services/extraction/extractor.py`, `grounding.py`, `column_mapping.py`; `invoices.field_evidence` | `test_happy_path_normalises_types`, `test_workbook_pages_and_mapped_invoices_persisted` | Snippets not found on the cited page are dropped |
+| EXT-10 | RULES | Spreadsheets: header-synonym column mapping first, LLM only if mapping fails | 2 | Done-verified | `services/extraction/column_mapping.py`, `service.py`, ADR-025 | `test_column_mapping.py` (9), e2e workbook test | LLM fallback treats an unmapped sheet as one invoice |
+| EXT-11 | RULES | Bounded retries, backoff + jitter, 429 retry-after, timeouts, one JSON repair retry | 2 | Done-verified | `services/extraction/llm.py`, `extractor.py`, ADR-014 | `test_llm_provider.py`, `test_one_repair_retry_on_malformed_json` | Real 429 not observed (fake client only) |
+| EXT-12 | RULES | Track tokens and request counts per job | 2–3 | Partial | `services/extraction/llm.py` (`LlmUsage`); `processing_jobs.llm_*` | `test_success_records_usage_and_strict_schema_request`, real-Groq e2e counters | Counters exist per extraction run; writing them to `processing_jobs` needs the Phase 3 task |
+| EXT-13 | RULES | Cache by hash(input + prompt version + model) | 2 | Done-verified | `services/extraction/cache.py` (Valkey) | `test_cache_hit_skips_provider`, `test_only_validated_output_is_cached`, real-Groq e2e (0 requests on re-run) | |
+| EXT-14 | RULES | Prompt-injection defense (delimited data, untrusted-data system prompt, schema output) + tests | 2 | Done-verified | `prompts/invoice_extraction.py`, `services/extraction/grounding.py`, ADR-026 | `test_document_cannot_break_out_of_data_block`, `test_injected_values_not_in_source_are_dropped`, `test_prompt_injection_in_document_is_ignored` (real Groq) | Grounding cannot catch values printed by the injection itself |
 
 ## Validation (VAL)
 
@@ -84,7 +84,7 @@ Status after Phase 1 (123 requirements): 23 Done-verified, 3 Done-unverified, 39
 | API-12 | RULES | Consistent error response schema | 1 | Done-verified | `core/errors.py`, `schemas/errors.py` | `test_not_found_uses_error_schema`, `test_unhandled_error_is_generic` | |
 | API-13 | Phase 1 | `GET /health` liveness | 1 | Done-verified | `api/routes/health.py` | `test_health_ok_with_security_headers`; curl 200 | |
 | API-14 | Phase 1 | Readiness with real DB, pgvector, queue and storage checks | 1 | Done-verified | `services/health.py` | `test_readiness_with_real_dependencies`, `test_ready_reports_503_*`; curl 200 | |
-| API-15 | RULES | Thin routers, services, repositories (layering) | 1+ | Done-unverified | `backend/app/{api,services,repositories}` | | Repositories empty until Phase 2 |
+| API-15 | RULES | Thin routers, services, repositories (layering) | 1+ | Done-unverified | `backend/app/{api,services,repositories}` | | Repositories for documents, pages and invoices exist; no router uses them yet |
 | API-16 | RULES | Structured JSON logging | 1 | Done-verified | `core/logging.py` | worker and API logs observed as JSON (`test_results.md`) | |
 
 ## Database and search (DB, SRC)
@@ -129,9 +129,9 @@ Status after Phase 1 (123 requirements): 23 Done-verified, 3 Done-unverified, 39
 | SEC-04 | RULES | Non-root containers, service isolation, internal DB/queue | 1 | Done-verified | Dockerfiles, compose `data` network `internal: true` | `id` in containers; `ps` shows no published db/valkey ports | |
 | SEC-05 | RULES | Parameterized DB access | 1+ | Partial | SQLAlchemy; no raw user input in SQL | | No user-facing queries yet |
 | SEC-06 | RULES | No sensitive data in logs (path only, no query strings or bodies) | 1 | Done-unverified | `main.py` request log, `SecretStr` key | | Reviewed, not tested by a log-scraping test |
-| SEC-07 | RULES | Groq key redacted everywhere; print only `x-ratelimit-*` headers | 1+ | Partial | `SecretStr` | `test_groq_key_is_never_rendered` | No Groq calls yet |
-| SEC-08 | RULES | Upload validation (see DOC-03, DOC-04) | 2 | Not done | | | |
-| SEC-09 | RULES | Prompt-injection defense (see EXT-14) | 2 | Not done | | | |
+| SEC-07 | RULES | Groq key redacted everywhere; print only `x-ratelimit-*` headers | 1+ | Done-verified | `SecretStr`, `scripts/verify_groq.py`, `llm.py` | `test_groq_key_is_never_rendered`, `test_key_not_in_repr_or_errors`; script output | |
+| SEC-08 | RULES | Upload validation (see DOC-03, DOC-04) | 2 | Done-verified | `services/document_processing/file_validation.py` | `test_file_validation.py` | Not yet called from an HTTP endpoint |
+| SEC-09 | RULES | Prompt-injection defense (see EXT-14) | 2 | Done-verified | see EXT-14 | see EXT-14 | |
 | SEC-10 | RULES | Synthetic data only in repo and to external APIs | all | Done-verified | `.gitignore` (`real_documents/`, `storage/*`) | `git status` checks before commits | |
 | SEC-11 | RULES | Security headers on API and frontend | 1 | Done-verified | `main.py`, `next.config.ts` | `test_health_ok_with_security_headers`; curl headers | |
 | SEC-12 | RULES | Auth, RBAC, multi-tenancy excluded | n/a | Not done | | | Known limitation, by rule |
@@ -140,14 +140,14 @@ Status after Phase 1 (123 requirements): 23 Done-verified, 3 Done-unverified, 39
 
 | Requirement ID | Source | Requirement | Implementation Phase | Status | Source Files | Tests | Known Limitations |
 |---|---|---|---|---|---|---|---|
-| TST-01 | RULES | pytest with `unit` and `e2e` markers matching folders; real Postgres, never SQLite | 1 | Done-verified | `pytest.ini`, `tests/` | `pytest -m unit` 18 passed; `-m e2e` 10 passed | |
-| TST-02 | PDF T7 | Tests: document processing | 2 | Not done | | | |
-| TST-03 | PDF T7 | Tests: OCR | 2 | Not done | | | |
-| TST-04 | PDF T7 | Tests: spreadsheet parsing | 2 | Not done | | | |
-| TST-05 | PDF T7 | Tests: AI extraction (incl. prompt injection) | 2 | Not done | | | |
+| TST-01 | RULES | pytest with `unit` and `e2e` markers matching folders; real Postgres, never SQLite | 1 | Done-verified | `pytest.ini`, `tests/` | `pytest -m unit` 186 passed; `-m e2e` 17 passed | |
+| TST-02 | PDF T7 | Tests: document processing | 2 | Done-verified | `tests/unit/test_file_validation.py`, `test_pdf_processing.py`, `tests/e2e/test_processing_pipeline.py` | 51 passed | |
+| TST-03 | PDF T7 | Tests: OCR | 2 | Done-verified | `tests/unit/test_ocr_images.py` | 12 passed (real RapidOCR) | |
+| TST-04 | PDF T7 | Tests: spreadsheet parsing | 2 | Done-verified | `tests/unit/test_spreadsheet_parsing.py`, `test_column_mapping.py` | 27 passed | |
+| TST-05 | PDF T7 | Tests: AI extraction (incl. prompt injection) | 2 | Done-verified | `tests/unit/test_extractor.py`, `test_llm_provider.py`, `test_boundaries.py`, `test_normalize.py`; `tests/e2e/test_groq_extraction.py` | 85 passed (2 against real Groq) | |
 | TST-06 | PDF T7 | Tests: validation | 3 | Not done | | | |
 | TST-07 | PDF T7 | Tests: API endpoints | 1 → 2–4 | Partial | `tests/unit/test_app.py`, `tests/e2e/test_services.py` | 28 passed | Health and readiness only |
-| TST-08 | PDF T7 | Tests: failure scenarios | 1 → 2–4 | Partial | readiness 503, generic 500, CHECK rejections | 28 passed | Infra failures only |
+| TST-08 | PDF T7 | Tests: failure scenarios | 1 → 2–4 | Partial | readiness 503, generic 500, CHECK rejections; corrupt/encrypted/oversized files; OCR page failure; LLM timeouts, 429, bad output | 203 passed | API-level failure tests wait for the endpoints |
 | TST-09 | RULES | Frontend tests for upload, correction and search flows | 2–4 | Not done | | | |
 | TST-10 | RULES | Seeded synthetic dataset with ground truth (layouts, scanned, errors, duplicates, multi-invoice, mismatches) | 5 | Not done | | | |
 | PERF-01 | PDF T7 | Measured extraction accuracy (field-level, line-item P/R/F1) | 5 | Not done | `docs/evaluation_report.md` (formulas) | | NOT RUN |

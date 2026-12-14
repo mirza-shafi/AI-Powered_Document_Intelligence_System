@@ -104,21 +104,25 @@ The backend image is large mostly because of PyTorch, transformers and ONNX Runt
 
 ## 7. Groq
 
-**NOT VERIFIED: GROQ_API_KEY is not configured.**
+Verified on 2026-12-14 (Phase 2) with `scripts/verify_groq.py`, run inside the `docintel-backend:local` image. The key was read from the gitignored `.env` and never printed. In Phase 1 the key was not configured and these checks were marked NOT VERIFIED.
 
 | Check | Result |
 |---|---|
-| Key present in environment | No |
-| Model list / `openai/gpt-oss-120b` availability | Not run |
-| Strict `json_schema` structured output | Not run |
-| Synthetic extraction (INV-001, 100.00 + 10.00 = 110.00 USD) | Not run |
-| Token usage / `x-ratelimit-*` headers | Not observed |
-| Free-tier quota | Not confirmed. A successful call would not prove it either; this needs Groq's docs or the account console |
-| SDK | `groq==1.7.0` installs and imports on both platforms |
+| Key present in environment | Yes (format checked only; value never printed) |
+| Model list | 11 models listed; `openai/gpt-oss-120b` available (also `openai/gpt-oss-20b`, `openai/gpt-oss-safeguard-20b`) |
+| Strict `json_schema` structured output | Supported: HTTP 200, `finish_reason=stop`, output validated by Pydantic |
+| Synthetic extraction (INV-001, 100.00 + 10.00 = 110.00 USD) | All five fields matched the expected values |
+| Token usage (that call) | prompt 317, completion 194, total 511 |
+| `x-ratelimit-*` headers | `limit-requests: 1000`, `limit-tokens: 8000`, `remaining-requests: 999`, `remaining-tokens: 7331`, `reset-requests: 1m26.4s`, `reset-tokens: 5.017s` |
+| Full extraction schema (nested arrays, enums, nullable integers) under strict mode | Accepted; see the e2e results in `test_results.md` |
+| Free-tier quota | Not confirmed. A successful call does not prove the account is on the free tier. The header limits (1,000 requests and 8,000 tokens) are consistent with a free-tier limit for this model, but billing status can only be confirmed in the Groq console. Billing was not enabled by this project. |
+| SDK | `groq==1.7.0` |
 
-To verify later: put the key in `.env` (never commit it) and repeat these checks. Billing must stay disabled.
+Groq documents `x-ratelimit-limit-requests` as a per-day limit and `x-ratelimit-limit-tokens` as a per-minute limit (stated from the Groq docs, not re-checked against the console in this session).
+
+**Measured cost per call (Phase 2 e2e runs).** A one-page synthetic invoice used about 1,200 prompt tokens and 800 to 1,000 completion tokens. `gpt-oss-120b` is a reasoning model, so completion tokens include its reasoning. At 8,000 tokens per minute that is roughly 3 to 4 invoice calls per minute. The provider waits for the token window instead of hitting 429s (ADR-014). Throughput on a large document has not been measured yet.
 
 ## 8. Known environment risks
 
-- Docker Desktop has 3.83 GiB. Embeddings (about 0.6 GB per process) plus OCR (about 0.35 GB) per worker process means `WORKER_CONCURRENCY` above 2 may run out of memory. Measure in Phase 2.
+- Docker Desktop has 3.83 GiB. Embeddings (about 0.6 GB per process) plus OCR (about 0.35 GB) per worker process means `WORKER_CONCURRENCY` above 2 may run out of memory. Not yet measured under a full worker load; planned with the 1,000-page benchmark.
 - Linux amd64 is untested. The lock includes amd64 wheels and `+cpu` torch for non-macOS platforms, but no build was run.

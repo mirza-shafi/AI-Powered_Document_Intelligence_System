@@ -2,7 +2,7 @@
 
 Extracts invoice data from PDFs, scans, images, Excel and CSV files, checks the arithmetic, flags records for review, cross-checks PDFs against other PDFs and spreadsheets, and makes everything searchable through a REST API and a web UI.
 
-Built for a 5-day AI Engineer assessment. **Current status: Phase 1 (foundation).** The stack, database schema, health checks and frontend shell work and are tested. Document processing, extraction, validation, search and the real UI pages come in later phases; see [Current status](#current-status).
+Built for a 5-day AI Engineer assessment. **Current status: Phase 2 (processing and extraction).** File validation, text extraction (digital PDF, OCR, spreadsheets) and invoice extraction with Groq work as backend services and are tested, including against the real Groq API. They are not yet reachable over HTTP: the upload endpoint, background jobs, validation, search and the real UI pages come in later phases. See [Current status](#current-status).
 
 ## Stack
 
@@ -47,13 +47,21 @@ Edit `.env`:
 
 - `POSTGRES_PASSWORD`: any URL-safe value (letters, digits, `-_.`). It is placed inside the database URL.
 - **Linux only:** set `APP_UID` and `APP_GID` to the output of `id -u` and `id -g`. The containers run as a non-root user with that UID, which must be able to write to `./storage`. On macOS the defaults (1000) work, because Docker Desktop maps bind-mount ownership to your user.
-- `GROQ_API_KEY`: see below. Can stay empty for Phase 1.
+- `GROQ_API_KEY`: see below. Without it, everything except LLM extraction works, and the Groq tests are skipped.
 
 ### Groq API key
 
 1. Create a free key at console.groq.com. Do not enable billing.
 2. Put it in `.env` as `GROQ_API_KEY=...`. `.env` is gitignored; never commit the key or paste it into docs or logs.
 3. Only the backend and worker containers receive it.
+4. Check it (prints model availability, a structured-output test and `x-ratelimit-*` headers, never the key):
+
+   ```bash
+   docker compose run --rm --no-deps -T -v ./scripts:/app/scripts -e PYTHONPATH=/app \
+     backend python scripts/verify_groq.py
+   ```
+
+The free tier observed here allows 1,000 requests per day and 8,000 tokens per minute for `openai/gpt-oss-120b`. One invoice call uses about 2,000 tokens, so expect roughly 3 to 4 invoices per minute. The client waits for the token window rather than failing.
 
 ## Run the stack
 
@@ -106,6 +114,8 @@ docker compose --profile test run --rm tests pytest -v -m unit    # mocked, no s
 docker compose --profile test run --rm tests pytest -v -m e2e     # real services
 ```
 
+`e2e` tests that call Groq (`tests/e2e/test_groq_extraction.py`) send a few small synthetic invoices and are skipped when `GROQ_API_KEY` is empty. Processing e2e tests use a throwaway migrated database and a temporary upload folder.
+
 The migration tests create a throwaway database (`docintel_test_<random>`), run upgrade, downgrade and re-upgrade there, and drop it. The application database is never migrated down.
 
 Frontend checks:
@@ -148,8 +158,11 @@ Not available yet. A seeded synthetic dataset generator and the evaluation run a
 | Compose stack, health and readiness, JSON logs, error schema | Working, tested |
 | Database schema (11 tables), migration, full-text and vector indexes | Working, tested (including downgrade) |
 | Frontend | Shell with 9 placeholder pages; generated API types |
-| Upload, OCR, spreadsheet parsing, extraction, validation, cross-verification, search | Not started |
-| Groq | Not verified: no API key was configured during Phase 1 |
+| Upload validation and storage (extension, MIME, magic bytes, size, safe paths, SHA-256) | Service working, tested; no HTTP endpoint yet |
+| Text extraction: digital PDF, per-page OCR decision, image preprocessing + RapidOCR, multi-frame TIFF, XLSX/XLS/CSV | Working, tested |
+| Invoice boundaries, Groq structured extraction, grounding, cache, spreadsheet column mapping | Working, tested (including real Groq calls) |
+| Groq | Verified: `openai/gpt-oss-120b` available, strict `json_schema` works. Free-tier status not confirmable via the API |
+| Background jobs, validation rules, cross-verification, search, embeddings, UI pages | Not started |
 
 Requirement-by-requirement status: [docs/traceability.md](docs/traceability.md). Environment and dependency checks: [docs/environment_report.md](docs/environment_report.md).
 
@@ -158,7 +171,9 @@ Requirement-by-requirement status: [docs/traceability.md](docs/traceability.md).
 - No authentication, roles or multi-tenancy (out of scope by design).
 - OCR engine is RapidOCR. PaddleOCR crashed on Linux arm64 and has no current aarch64 wheel; see ADR-003.
 - Single host: local file storage and one PostgreSQL instance.
-- The Groq free tier limits extraction throughput.
+- The Groq free tier limits extraction throughput (about 3 to 4 invoices per minute).
+- The 1,000-page benchmark has not been run, so memory and time on very large PDFs are not measured yet.
+- OCR and boundary rules have only been tested on synthetic documents.
 - Linux amd64 has not been tested.
 - The backend image is about 2.3 GB, mostly PyTorch and ONNX Runtime (CPU builds).
 

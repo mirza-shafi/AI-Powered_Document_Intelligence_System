@@ -1,10 +1,10 @@
 # Evaluation report
 
-**NOT RUN: Phase 1 foundation only.** No processing, extraction or validation code exists yet, so there is nothing to measure. No numbers in this file are placeholders. Every metric section stays empty until it has been run.
+**NOT RUN: the labelled dataset and the evaluation run are planned for a later phase.** Processing and extraction exist (Phase 2) and pass their tests, but test assertions are not an evaluation: no labelled dataset has been generated and no metric below has been measured. No numbers in this file are placeholders. Every metric section stays empty until it has been run.
 
 ## Dataset
 
-NOT RUN: Phase 1 foundation only. Planned: a seeded generator in `scripts/` producing synthetic invoices with ground-truth JSON, covering several layouts, digital and scanned pages (noise, skew), missing fields, duplicates, arithmetic errors, multi-invoice and multi-page invoices, and mismatched PDF-vs-Excel records.
+NOT RUN: dataset generator not built yet. Planned: a seeded generator in `scripts/` producing synthetic invoices with ground-truth JSON, covering several layouts, digital and scanned pages (noise, skew), missing fields, duplicates, arithmetic errors, multi-invoice and multi-page invoices, and mismatched PDF-vs-Excel records.
 
 ## Metrics and formulas
 
@@ -27,8 +27,8 @@ Formulas are fixed now so that later results can't be tuned to look better.
 
 | Metric | Value |
 |---|---|
-| All metrics | NOT RUN: Phase 1 foundation only |
+| All metrics | NOT RUN: no labelled dataset yet |
 
 ## Large-document benchmark
 
-NOT RUN: Phase 1 foundation only. Planned: a seeded ~1,000-page mixed digital/scanned PDF through the non-LLM pipeline, recording total time, time per page and peak memory. LLM extraction runs only on invoice units within free-tier limits, and the report gives measured throughput with no extrapolation.
+NOT RUN: benchmark not built yet. Planned: a seeded ~1,000-page mixed digital/scanned PDF through the non-LLM pipeline, recording total time, time per page and peak memory. LLM extraction runs only on invoice units within free-tier limits, and the report gives measured throughput with no extrapolation.

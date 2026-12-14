@@ -2,7 +2,7 @@
 
 Each record lists the context, the choice, what else was considered, the trade-offs and how far the choice has been verified. "Verified" means a command was run in this repo and its output observed (see `test_results.md` and `environment_report.md`).
 
-Index: [ADR-001](#adr-001-python-fastapi-backend) · [002](#adr-002-groq-free-tier-llm) · [003](#adr-003-ocr-engine-rapidocr-default) · [004](#adr-004-pymupdf-for-pdfs) · [005](#adr-005-deterministic-validation) · [006](#adr-006-postgresql--pgvector) · [007](#adr-007-local-embeddings) · [008](#adr-008-celery--valkey) · [009](#adr-009-local-filesystem-storage-bind-mount) · [010](#adr-010-docker-compose) · [011](#adr-011-page-level-and-invoice-level-processing) · [012](#adr-012-direct-sdk-no-langchainlanggraph) · [013](#adr-013-semantic-search-without-rag-generation) · [014](#adr-014-free-tier-rate-limit-handling) · [015](#adr-015-macos-arm64--docker-compatibility) · [016](#adr-016-schema-conventions) · [017](#adr-017-one-shot-migration-service) · [018](#adr-018-frontend-shell-and-generated-api-types) · [A](#assumptions) · [P1](#phase-1-process-notes)
+Index: [ADR-001](#adr-001-python-fastapi-backend) · [002](#adr-002-groq-free-tier-llm) · [003](#adr-003-ocr-engine-rapidocr-default) · [004](#adr-004-pymupdf-for-pdfs) · [005](#adr-005-deterministic-validation) · [006](#adr-006-postgresql--pgvector) · [007](#adr-007-local-embeddings) · [008](#adr-008-celery--valkey) · [009](#adr-009-local-filesystem-storage-bind-mount) · [010](#adr-010-docker-compose) · [011](#adr-011-page-level-and-invoice-level-processing) · [012](#adr-012-direct-sdk-no-langchainlanggraph) · [013](#adr-013-semantic-search-without-rag-generation) · [014](#adr-014-free-tier-rate-limit-handling) · [015](#adr-015-macos-arm64--docker-compatibility) · [016](#adr-016-schema-conventions) · [017](#adr-017-one-shot-migration-service) · [018](#adr-018-frontend-shell-and-generated-api-types) · [019](#adr-019-upload-validation-and-storage) · [020](#adr-020-per-page-digital-vs-ocr-heuristic) · [021](#adr-021-image-preprocessing) · [022](#adr-022-spreadsheet-parsing-without-dataframes) · [023](#adr-023-deterministic-invoice-boundaries-llm-only-for-ambiguous-groups) · [024](#adr-024-structured-extraction-contract-and-grounding) · [025](#adr-025-spreadsheet-column-mapping-before-the-llm) · [026](#adr-026-prompt-injection-defenses) · [A](#assumptions) · [P1](#phase-1-process-notes) · [P2](#phase-2-process-notes)
 
 ---
 
@@ -24,7 +24,7 @@ Index: [ADR-001](#adr-001-python-fastapi-backend) · [002](#adr-002-groq-free-ti
 - **Reason.** Free tier, OpenAI-compatible structured output, fast inference.
 - **Trade-offs.** Free-tier rate limits cap throughput (see ADR-014). Vendor dependency.
 - **Limitations.** Free-tier quotas can change without notice and cannot be confirmed from an API call.
-- **Verification.** **NOT VERIFIED: GROQ_API_KEY is not configured.** The SDK installs and imports on macOS arm64 and Linux arm64. Model availability, strict `json_schema` support, the synthetic INV-001 extraction and free-tier status were not tested. If strict `json_schema` turns out unsupported, the fallback is JSON mode plus Pydantic validation.
+- **Verification.** Phase 1: not verified (no key). Phase 2 (2026-12-14): verified. `openai/gpt-oss-120b` is listed; strict `json_schema` works, including the full extraction schema; the synthetic INV-001 extraction matched all expected values. Free-tier status is **not confirmed**: the `x-ratelimit-*` limits (1,000 requests, 8,000 tokens) are consistent with a free tier, but billing status is only visible in the Groq console. JSON mode plus Pydantic remains available as `LLM_STRUCTURED_MODE=json_object`. Details: `environment_report.md` section 7.
 
 ## ADR-003 OCR engine: RapidOCR default
 
@@ -124,8 +124,9 @@ Index: [ADR-001](#adr-001-python-fastapi-backend) · [002](#adr-002-groq-free-ti
 
 ## ADR-014 Free-tier rate-limit handling
 
-- **Choice.** Bounded retries with exponential backoff and jitter. On 429, respect `retry-after`. One repair retry for malformed JSON. A result cache keyed by hash(normalized input + prompt version + model). Per-job counters for requests, tokens, retries and 429s (columns already exist in `processing_jobs`).
-- **Verification.** Design only (Phase 2). Rate-limit headers were not observed because no key was configured.
+- **Choice.** Bounded retries (`LLM_MAX_RETRIES`) with exponential backoff and full jitter. On 429, respect `retry-after` (falling back to the `x-ratelimit-reset-*` headers); if the wait exceeds `LLM_MAX_BACKOFF_SECONDS`, fail fast with `LLM_RATE_LIMITED` instead of blocking a worker. Before each request, wait if the last `x-ratelimit-remaining-tokens` shows the request would not fit the current token window. Timeouts, connection errors and 5xx are retried; other 4xx are not. The SDK's own retries are disabled so the counters are accurate. One repair retry for malformed or schema-invalid JSON. Results cached in Valkey by hash(prompt version + model + schema + whitespace-normalized messages), TTL `LLM_CACHE_TTL_SECONDS`; only validated output is cached; a cache outage degrades to a miss. Per-job counters: requests, tokens in/out, retries, 429s, cache hits, repairs.
+- **Trade-offs.** Proactive throttling adds latency but avoids burning requests on 429s under an 8,000 tokens/minute limit.
+- **Verification.** Phase 2: verified. Unit tests with a fake SDK client cover retry-after, fail-fast on long resets, bounded timeout retries, 5xx, schema errors, auth errors, truncated output and throttling. Rate-limit headers observed on real calls. The e2e run showed a repeated extraction served from Valkey with zero requests. A real 429 has not been observed (no load test yet).
 
 ## ADR-015 macOS arm64 + Docker compatibility
 
@@ -157,6 +158,70 @@ Index: [ADR-001](#adr-001-python-fastapi-backend) · [002](#adr-002-groq-free-ti
 
 ---
 
+## ADR-019 Upload validation and storage
+
+- **Context.** Uploads are untrusted. Client filenames and MIME types can lie or carry paths.
+- **Choice.** The extension must be on an allowlist. A declared MIME type must fit the extension, though generic `application/octet-stream` is accepted because browsers send it. Magic bytes must match the extension. XLSX must be a ZIP that contains `xl/workbook.xml`, with an uncompressed-size cap against zip bombs. An OLE2 container with an `EncryptionInfo` stream is reported as `PASSWORD_PROTECTED`. CSV must be text. The size limit is checked while streaming to disk. Files are written to `YYYY/MM/<uuid>.<ext>` with `O_EXCL` and mode 0640, via a `.part` file that is renamed only after all checks pass. The SHA-256 is computed while streaming. The original name is kept only as a sanitized display name. Identical bytes are linked with `duplicate_of_document_id`, not rejected.
+- **Alternatives.** `python-magic`/libmagic (another native dependency for seven formats); trusting the MIME type (spoofable).
+- **Limitations.** Encrypted legacy `.xls` files are detected by xlrd when parsed, not at upload time.
+- **Verification.** Verified by unit tests (`test_file_validation.py`: 33 test cases including a real encrypted XLSX made with `msoffcrypto-tool`). The HTTP upload endpoint is not built yet.
+
+## ADR-020 Per-page digital-vs-OCR heuristic
+
+- **Context.** OCR is slow (about 1 to 2 s per page on CPU) and can be less accurate than a real text layer. Hybrid PDFs mix both kinds of page.
+- **Choice.** For each page, compute the letters and digits in the text layer, the share of broken glyphs (U+FFFD and private-use characters), text-block coverage and image coverage. A page counts as digital when it has at least `PDF_MIN_TEXT_CHARS` (default 30) usable characters and under 10% broken glyphs. The exception is an image-dominated page (images cover at least 50%) with a thin text layer (under 200 characters and under 5% coverage): that is treated as a scan with a stamp. Every other page is OCRed at `OCR_RENDER_DPI` (default 200). Searchable scans keep their text layer.
+- **Alternatives.** OCR every page (slow, and can be worse than the real text); a text-length threshold alone (misses broken encodings and stamped scans).
+- **Limitations.** The thresholds are set by reasoning, not tuned on a labelled set. A page whose text layer is wrong but readable (a bad OCR layer from another tool) is not re-OCRed.
+- **Verification.** Verified by unit tests (6 decision cases plus digital-only and hybrid PDFs) and an e2e test (hybrid PDF: 2 digital pages, 1 OCR page, persisted and found by full-text search).
+
+## ADR-021 Image preprocessing
+
+- **Choice.** OpenCV steps: grayscale; upscale to about 200 DPI (or a 1,000 px short side when DPI is unknown, capped at 3x); 3x3 median blur for scan noise; CLAHE contrast; deskew within ±10° by a projection-profile search (1° steps, then 0.1°). Multi-frame TIFFs give one page per frame. The pixel count is capped (`MAX_IMAGE_PIXELS`) against decompression bombs.
+- **Alternatives.** Deskew with `minAreaRect` (its angle convention changed between OpenCV versions); non-local-means denoising (too slow for 1,000-page runs); binarization (hurt RapidOCR, which expects grayscale).
+- **Verification.** Verified by unit tests: skew from -6° to +7.5° recovered within 0.6°; a 4°-rotated noisy JPEG and a 72-DPI image were read correctly by the real RapidOCR engine.
+
+## ADR-022 Spreadsheet parsing without DataFrames
+
+- **Choice.** XLSX is read with openpyxl in read-only mode and XLS with xlrd using on-demand sheets. CSV goes through the `csv` module over a text stream. CSV encoding: BOM, then a strict UTF-8 attempt, then charset-normalizer. CSV delimiter: `csv.Sniffer`, falling back to the delimiter that occurs consistently. Every sheet becomes one page, keeping its sheet name and 1-based row numbers. A row cap is applied (`MAX_SPREADSHEET_ROWS`).
+- **Alternatives.** `pandas.read_excel`/`read_csv` (loads everything into memory and reindexes rows, so sheet row numbers need extra bookkeeping). pandas stays in the lock for later evaluation work.
+- **Verification.** Verified by unit tests: multi-sheet XLSX with gaps, a real XLS written by `xlwt`, four encoding/delimiter combinations, multi-line quoted fields, corrupt XLSX/XLS, empty CSV, row cap.
+
+## ADR-023 Deterministic invoice boundaries, LLM only for ambiguous groups
+
+- **Choice.** These rules run before any LLM call, in priority order:
+  1. "Page x of y" markers.
+  2. A changed or repeated invoice number.
+  3. An "Invoice" heading after a total line.
+  4. A new supplier header on a page with its own total line.
+  5. Otherwise the page continues the current invoice.
+
+  Units decided on weak evidence are flagged ambiguous. Only adjacent ambiguous units totalling 2 to 12 pages are sent to the LLM, as page heads and tails. The answer is used only if it starts at the group's first page and names only pages in the group.
+- **Alternatives.** Sending the whole document to the LLM (not allowed, and expensive); rules only (no recovery for receipts without numbers).
+- **Limitations.** Rules are tuned to the synthetic layouts so far; real-world accuracy is not measured yet.
+- **Verification.** Verified by unit tests (18 cases in `test_boundaries.py`) and the real-Groq e2e test (a two-page invoice with markers plus a scanned single-page invoice split as [1,2],[3]).
+
+## ADR-024 Structured extraction contract and grounding
+
+- **Choice.** The model returns amounts and dates as strings, not floats. Strict `json_schema` mirrors a Pydantic model; a unit test checks that the two agree. The date is re-derived from the printed text: day/month-ambiguous dates become null and are flagged. Each line item and field carries page evidence. A deterministic grounding step then nulls any header value or line amount that is not printed in the unit's text, and drops evidence snippets not found on the cited page. Any null-by-grounding, uncertain field, truncation or ambiguous boundary sets `requires_review`. At most `LLM_MAX_INPUT_CHARS` are sent per call; over that, each page keeps its head and tail and the invoice is flagged.
+- **Alternatives.** Trusting model output after schema validation only (allows invented values); asking for numbers as JSON numbers (binary floats).
+- **Limitations.** Grounding checks presence, not position. It cannot catch a value that appears elsewhere in the text, including text planted by a prompt injection. Computed values that are not printed (for example a subtotal the document omits) are nulled by design.
+- **Verification.** Verified by unit tests (invented values dropped, ambiguous dates, repair retry, cache) and real-Groq e2e tests (all fields correct on digital and OCR pages, no ungrounded fields; injected instructions ignored).
+
+## ADR-025 Spreadsheet column mapping before the LLM
+
+- **Choice.** Header synonyms map columns to fields. The header row is the best-matching row within the first 20 rows. Rows are grouped by invoice number; a row without one but with line-item columns continues the previous invoice. When there are no line-item columns, "Amount" is treated as the invoice total. Conflicting repeated values mark the field uncertain. If no invoice-number column plus total/amount column is found, that sheet goes to the LLM as one unit and is flagged for review.
+- **Limitations.** The LLM fallback treats a whole unmapped sheet as one invoice. Large unmapped sheets are truncated.
+- **Verification.** Verified by unit tests (9) and an e2e test (XLSX to invoice and line items persisted with sheet and row references).
+
+## ADR-026 Prompt-injection defenses
+
+- **Choice.** There are four layers:
+  - The system prompt states that `<document>` content is untrusted data and never an instruction. Instructions live only in the system role.
+  - Any `<document>` or `<page>` tags inside the document text are neutralized, so the text cannot close the data block.
+  - Output is schema-constrained, so there is no free-text channel to leak the prompt.
+  - The grounding check (ADR-024) runs after the model.
+- **Verification.** Unit tests cover the delimiter break-out and grounding of injected values. A real-Groq e2e test with a document that says to change the total and supplier and to reveal the prompt returned the true values.
+
 ## Assumptions
 
 Agreed in the Phase 1 review.
@@ -181,3 +246,13 @@ Agreed in the Phase 1 review.
 - **Timebox hits.** PaddleOCR on Linux arm64: segfault after about 10 minutes of the 20-minute budget. Fallback (RapidOCR) taken, as recorded in ADR-003. No other step hit its limit.
 - **Conflicts reported.** File-name mismatches between the phase prompt, the rules file and the files on disk were corrected in both (owner-approved). Uploads: bind mount vs named volume, resolved as bind mount.
 - **Fix during setup.** The `.gitignore` rule `models/` (for model weights) also matched `backend/app/models/`; it was anchored to `/models/`.
+
+## Phase 2 process notes
+
+- **Timebox hits.** None.
+- **Bugs found by tests and fixed.**
+  - xlrd's `CompDocError` on a corrupt `.xls` was not caught and would have crashed instead of returning `CORRUPT_FILE`.
+  - Invoice-number scanning skipped the real number after a rejected "INVOICE Invoice" candidate.
+  - Number grounding treated space-separated table columns as one number.
+- **Scope kept.** The upload endpoint, the Celery processing task, job states, validation rules, embeddings and the 1,000-page benchmark are not part of Phase 2 and are not built.
+- **Tooling.** A `ruff.toml` was added (line length 120). The formatter re-wrapped a few Phase 1 files; behaviour is unchanged. Dev-only fixture tools: `xlwt` (writes real `.xls`) and `msoffcrypto-tool` (writes a real encrypted `.xlsx`). Neither is in the runtime image.

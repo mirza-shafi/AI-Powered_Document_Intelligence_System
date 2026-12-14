@@ -1,6 +1,6 @@
 # Architecture
 
-Status legend: **[built]** exists and is tested in Phase 1. **[planned]** is a design for later phases and has no code yet.
+Status legend: **[built]** exists and is tested (Phase 1 or 2). **[planned]** is a design for later phases and has no code yet.
 
 ## System overview
 
@@ -35,8 +35,8 @@ Built in Phase 1: the frontend shell, FastAPI with `/health` and `/ready`, Postg
 |---|---|---|
 | Frontend (`frontend/`) | 9 pages; all data from the API; types generated from OpenAPI | Shell [built], pages [planned] |
 | API (`backend/app/api`) | Thin routers: validate input, call services, return schemas | Health and readiness [built] |
-| Services (`backend/app/services`) | Business logic: processing, extraction, validation, verification, search | Health service and `OcrEngine` interface [built] |
-| Repositories (`backend/app/repositories`) | All DB access, parameterized via SQLAlchemy | [planned] |
+| Services (`backend/app/services`) | Business logic: processing, extraction, validation, verification, search | Health, document processing, extraction [built]; validation, verification, search [planned] |
+| Repositories (`backend/app/repositories`) | All DB access, parameterized via SQLAlchemy | Documents, pages, invoices [built]; others [planned] |
 | Workers (`backend/app/workers`) | Celery tasks, job state in the DB, retries, idempotency | Smoke task [built] |
 | PostgreSQL + pgvector | System of record, full-text and vector indexes | [built] |
 | Valkey | Celery broker and result backend only, not a source of truth | [built] |
@@ -69,7 +69,11 @@ flowchart TD
     P -->|no| S[completed]
 ```
 
-The digital-vs-OCR decision per page uses text length, text-area coverage and image-to-page ratio. Thresholds will be documented with the implementation. [planned]
+Status: validation, storage, page extraction, OCR, boundary detection and extraction are [built] as services and tested. The upload endpoint, the Celery task that runs these stages, job states and embeddings are [planned].
+
+The digital-vs-OCR decision per page (`services/document_processing/pdf.py`, ADR-020) uses letters and digits in the text layer, the share of broken-encoding characters, text-block coverage and image coverage. A page is digital when it has at least `PDF_MIN_TEXT_CHARS` usable characters and under 10% broken glyphs, unless it is image-dominated (images cover at least 50% of the page) with a thin text layer (under 200 characters and under 5% text coverage). Otherwise it is rendered at `OCR_RENDER_DPI`, preprocessed and OCRed. A scanned page that already has a real text layer keeps that text. [built]
+
+Memory stays bounded on large PDFs: one page is loaded at a time, the file is reopened every `PDF_BATCH_SIZE` pages, MuPDF's cache is shrunk between batches, and pages are committed to the database in batches. [built; the 1,000-page benchmark is planned]
 
 ## 3. Background job lifecycle
 
@@ -106,17 +110,21 @@ flowchart TD
     F -->|spreadsheet| G[Header-synonym column mapping]
     G -->|mapping fails| H
     F -->|PDF / image| H[Groq call: delimited untrusted data block,<br/>schema-constrained output]
+    H -.->|same input seen before| CA[(Valkey cache)]
     H --> I{Valid JSON for schema?}
     I -->|no, first time| J[One repair retry]
     J --> I
     I -->|no, again| K[Mark unit failed]
     I -->|yes| L[Pydantic model, missing fields = null]
-    G -->|mapped| L
-    L --> M[Decimal rules: required fields, numerics, dates,<br/>qty x price, line sum vs subtotal,<br/>subtotal + tax vs total, currency, duplicates]
+    L --> GR[Grounding: values not printed in<br/>the source text become null + review]
+    G -->|mapped| L2[Typed invoice with sheet + row refs]
+    GR --> M
+    L2 --> M
+    M[Decimal rules: required fields, numerics, dates,<br/>qty x price, line sum vs subtotal,<br/>subtotal + tax vs total, currency, duplicates]
     M --> N[validation_errors rows + requires_review flag]
 ```
 
-**AI extraction boundary.** The LLM only turns one invoice unit's text into a schema-shaped JSON object. It never decides validity, never sees a whole document, and its output is validated by Pydantic before anything is stored. Document text is untrusted: it goes in a delimited data block, and the system prompt says to ignore instructions inside it. [planned]
+**AI extraction boundary.** The LLM only turns one invoice unit's text into a schema-shaped JSON object. It never decides validity, never sees a whole document, and its output is validated by Pydantic before anything is stored. Document text is untrusted: it goes in a delimited data block whose tags cannot be closed from inside, and the system prompt says to ignore instructions inside it. A deterministic grounding step then nulls any value that is not printed in the source text. Grounding cannot catch a value that the injected text itself prints. Boundary detection, extraction, caching and grounding are [built]; validation rules are [planned].
 
 **Validation boundary.** All checks are pure Python on `Decimal` values, with no LLM, so results are reproducible and unit-testable. [planned]
 
@@ -157,7 +165,7 @@ PostgreSQL is the system of record (see `database_schema.md`). Valkey holds only
 ## Error and retry strategy
 
 - API errors use one schema: `{"error": {"code", "message", "request_id", "details?"}}`. No stack traces, SQL or paths reach the client; they go to the JSON server log with the request id. [built]
-- Workers use bounded retries with exponential backoff and jitter. Groq 429 responses respect `retry-after`. Malformed JSON gets one repair retry. Non-retryable errors (corrupt file, password-protected file) fail fast with a specific error code. [planned]
+- Workers use bounded retries with exponential backoff and jitter. Groq 429 responses respect `retry-after`; a reset longer than `LLM_MAX_BACKOFF_SECONDS` (for example a spent daily quota) fails fast. The provider also waits when the last `x-ratelimit-remaining-tokens` shows the next request would not fit the token window. Malformed JSON gets one repair retry. Non-retryable errors (corrupt file, password-protected file) fail fast with a specific error code. [built in services; worker-level retries planned]
 
 ## Manual correction workflow
 
@@ -170,7 +178,8 @@ The user edits fields or line items. The API applies the change with an optimist
 - Security headers (`nosniff`, `DENY` framing, a restrictive CSP on JSON responses) on the API; `nosniff` and framing headers on the frontend. [built]
 - DB and Valkey sit on an internal network with no published ports. API and frontend ports bind to 127.0.0.1 by default. [built]
 - Containers run as non-root (`app` UID 1000, `node`). [built]
-- Upload validation (extension, MIME, magic bytes, size, filename sanitizing, generated paths) and prompt-injection defenses. [planned]
+- Upload validation (extension, declared MIME, magic bytes, size while streaming, zip-bomb and decompression-bomb limits, filename sanitizing, generated paths, `O_EXCL` writes, mode 0640) [built as a service; the upload endpoint is planned].
+- Prompt-injection defenses: data-block delimiters that cannot be closed from inside, untrusted-data system prompt, strict output schema, grounding check. [built]
 - Out of scope: authentication, RBAC, multi-tenancy (known limitation).
 
 ## Scalability

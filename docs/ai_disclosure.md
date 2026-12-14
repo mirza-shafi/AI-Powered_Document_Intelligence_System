@@ -21,9 +21,35 @@ Working from the project owner's written brief and rules file, and after a revie
 - Wrote the docs in `docs/` and the README.
 - Made the local Git commits (co-authored trailer on each commit).
 
+## Phase 2 (2026-12-14): what the AI assistant did
+
+The project owner approved starting Phase 2 and added a Groq API key to the gitignored `.env`. The assistant then:
+
+- Wrote and ran `scripts/verify_groq.py` against the Groq API: model list, a strict `json_schema` request and one synthetic extraction. Only `x-ratelimit-*` headers were printed; the key was never printed.
+- Wrote the document-processing services in `backend/app/services/document_processing/`:
+  - upload validation and storage,
+  - PDF page extraction with the digital-vs-OCR heuristic,
+  - image preprocessing and the RapidOCR engine,
+  - XLSX/XLS/CSV readers,
+  - batched page persistence.
+- Wrote the extraction services in `backend/app/services/extraction/`:
+  - boundary detection with the LLM fallback,
+  - the `LLMProvider` interface and Groq provider (retries, rate-limit handling),
+  - the Valkey cache,
+  - the extractor with repair retry and grounding,
+  - spreadsheet column mapping,
+  - the orchestration service.
+- Wrote the extraction and boundary prompts in `backend/app/prompts/invoice_extraction.py`.
+- Added the documents and invoices repositories, the new settings in `config.py`, `.env.example` and `docker-compose.yml`, and a `ruff.toml`. Ran the formatter, which re-wrapped some Phase 1 files without changing behaviour.
+- Added two dev-only test dependencies, `xlwt` and `msoffcrypto-tool`, to generate `.xls` and encrypted `.xlsx` fixtures.
+- Wrote the unit and e2e tests and the synthetic fixture helpers (`backend/tests/synthetic.py`). Ran them, including e2e tests that call the real Groq API with synthetic invoices.
+- Fixed three bugs that the tests exposed. They are listed in `decisions.md` under Phase 2 process notes.
+- Updated the docs: architecture, decisions, environment report, test results, traceability, prompts, this file and the README.
+- Made the local Git commits, each with a co-authored trailer.
+
 ## What the human did
 
-The project owner wrote the brief and the engineering rules and made the review decisions (rename the rules file, bind-mount storage, a shorter Phase 1 timebox, a bare frontend shell).
+The project owner wrote the brief and the engineering rules and made the review decisions (rename the rules file, bind-mount storage, a shorter Phase 1 timebox, a bare frontend shell). For Phase 2 the owner approved the start, configured the Groq API key, and edited `.gitignore` to remove the assessment-material entries (commit `697e4c1`, authored by the owner).
 
 Section for the owner to complete:
 
