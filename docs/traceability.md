@@ -2,7 +2,7 @@
 
 Sources: **PDF** = the assessment brief (Task n, Deliverable n, or Scenario). **RULES** = `CLAUDE.md`. Statuses: Not done, Partial, Done-unverified, Done-verified. A status changes only when something was implemented, and Done-verified only when a test or command was observed passing (see `test_results.md`).
 
-Status after Phase 5 (123 requirements): 106 Done-verified, 8 Done-unverified, 5 Partial, 4 Not done. (After Phase 4: 97, 7, 8, 11. After Phase 3: 80, 2, 18, 23. After Phase 2: 55, 3, 27, 38. After Phase 1: 23, 3, 39, 58.)
+Status after the final wrap-up (123 requirements): 116 Done-verified, 1 Done-unverified, 4 Partial, 2 Not done. Final audit: [final_audit.md](final_audit.md). (After Phase 5: 106, 8, 5, 4. After Phase 4: 97, 7, 8, 11. After Phase 3: 80, 2, 18, 23. After Phase 2: 55, 3, 27, 38. After Phase 1: 23, 3, 39, 58.)
 
 ## Document processing (DOC)
 
@@ -107,16 +107,16 @@ Status after Phase 5 (123 requirements): 106 Done-verified, 8 Done-unverified, 5
 |---|---|---|---|---|---|---|---|
 | UI-01 | PDF T6, RULES | Next.js App Router, TypeScript, Tailwind, shadcn/ui, Lucide | 1 | Done-verified | `frontend/` | lint, typecheck, build | |
 | UI-02 | RULES | 9 pages: Dashboard, Documents, Upload, Queue, Details, Review, Cross-Verification, Search, History | 1 → 2–4 | Done-verified | `frontend/src/app/**/page.tsx`, `frontend/src/components/views/` | lint, typecheck, build; all 9 routes return 200 from the container | Not checked by hand in a browser |
-| UI-03 | PDF T6 | Upload multiple documents (drag and drop) | 2 | Done-unverified | `frontend/src/components/views/upload.tsx` | `tests/upload.test.tsx` (file picker, several files, rejection reasons) | Drag-and-drop handler not exercised by a test or in a browser |
+| UI-03 | PDF T6 | Upload multiple documents (drag and drop) | 2 | Done-verified | `frontend/src/components/views/upload.tsx` | `tests/upload.test.tsx` (file picker, several files, rejection reasons); headless Chromium check of the live stack (wrap-up, `test_results.md`): 2 files dropped, 2 picked, both batches accepted and processed | Drag and drop is covered by the browser run only, not by a unit test |
 | UI-04 | PDF T6 | Monitor progress (real backend progress) | 2 | Done-verified | `frontend/src/components/views/upload.tsx`, `queue.tsx`, `document-detail.tsx`, `hooks/use-api.ts` | `tests/upload.test.tsx` (polled status to completion) | Polling, not push (ADR-043) |
-| UI-05 | PDF T6 | Inspect extracted information; original document preview | 3 | Done-unverified | `frontend/src/components/views/document-detail.tsx` (invoices, pages, original preview), `review.tsx` |  | No frontend test; iframe preview not checked in a browser |
-| UI-06 | PDF T6 | Review validation errors | 3 | Done-unverified | `frontend/src/components/views/review.tsx`, `document-detail.tsx` (`FindingsTable`) | `tests/correction.test.tsx` checks the state after revalidation | Findings table rendering not asserted |
+| UI-05 | PDF T6 | Inspect extracted information; original document preview | 3 | Done-verified | `frontend/src/components/views/document-detail.tsx` (invoices, pages, original preview), `review.tsx` | headless Chromium check of the live stack (wrap-up, `test_results.md`): PDF shown in the iframe (file 200, `application/pdf`), PNG rendered, spreadsheet shows its notice; review page original toggle | One-off headless browser run, script not in the repo; no frontend unit test |
+| UI-06 | PDF T6 | Review validation errors | 3 | Done-verified | `frontend/src/components/views/review.tsx`, `document-detail.tsx` (`FindingsTable`) | `tests/correction.test.tsx` checks the state after revalidation; headless Chromium check of the live stack (wrap-up, `test_results.md`): review list, edit, save and revalidate (version 1 to 2) | One-off headless browser run, script not in the repo |
 | UI-07 | PDF T6 | Correct values (fields and line items) + revalidation | 3 | Done-verified | `frontend/src/components/views/review.tsx`, `src/lib/correction.ts` | `tests/correction.test.tsx` (changed fields only, line add/delete, inline errors, version conflict) |  |
 | UI-08 | PDF T6 | Search processed documents (keyword + semantic) | 4 | Done-verified | `frontend/src/components/views/search.tsx` | `tests/search.test.tsx` (keyword, invoice filters, semantic, disabled) |  |
-| UI-09 | RULES | Verification results; reprocess; filtering and pagination | 4 | Done-unverified | `frontend/src/components/views/verification.tsx`, `document-detail.tsx` (reprocess), list views |  | No frontend test for these; backend endpoints are tested |
+| UI-09 | RULES | Verification results; reprocess; filtering and pagination | 4 | Done-verified | `frontend/src/components/views/verification.tsx`, `document-detail.tsx` (reprocess), list views | headless Chromium check of the live stack (wrap-up, `test_results.md`): verification run from the form (4 matched), reprocess from the detail page, list pages with data | One-off headless browser run, script not in the repo; no frontend unit test; pagination past one page not exercised in the browser |
 | UI-10 | RULES | API types generated from OpenAPI, no hand-written duplicates | 1 | Done-verified | `scripts/export_openapi.py`, `src/lib/api/schema.d.ts`, `package.json` (`gen:api`, `check:api`) | `npm run check:api` | |
-| UI-11 | RULES | `NEXT_PUBLIC_API_URL` as build arg; browser vs container URL documented | 1 | Done-unverified | `frontend/Dockerfile`, `docker-compose.yml`, README | Image built with the build arg; routes return 200 | Browser-to-API calls not observed in a browser |
-| UI-12 | RULES | Enterprise style; no fake data; honest loading/empty/error states | 1 → 2–4 | Done-unverified | `globals.css`, `components/ui/` |  | Style and states reviewed in code, not in a browser |
+| UI-11 | RULES | `NEXT_PUBLIC_API_URL` as build arg; browser vs container URL documented | 1 | Done-verified | `frontend/Dockerfile`, `docker-compose.yml`, README | Image built with the build arg; headless Chromium check of the live stack (wrap-up, `test_results.md`): 164 browser-to-API calls, none failed except one aborted iframe load when the page changed | |
+| UI-12 | RULES | Enterprise style; no fake data; honest loading/empty/error states | 1 → 2–4 | Done-verified | `globals.css`, `components/ui/`, `app/layout.tsx` | headless Chromium check of the live stack (wrap-up, `test_results.md`): 10 views at 390, 768 and 1440 px with no page-level sideways scroll (after fix `ad4d218`) and no console errors; screenshots reviewed | One-off headless browser run, script not in the repo; no screen-reader, keyboard-only or cross-browser testing; error states seen only in unit tests |
 | UI-13 | RULES | Use `reference/*.html` if present | 1 | Done-verified | n/a | Folder absent (checked) | No reference provided; CLAUDE.md style used |
 
 ## Security (SEC)
@@ -128,7 +128,7 @@ Status after Phase 5 (123 requirements): 106 Done-verified, 8 Done-unverified, 5
 | SEC-03 | RULES | Safe error messages (no traces or paths to clients) | 1 | Done-verified | `core/errors.py` | `test_unhandled_error_is_generic` | |
 | SEC-04 | RULES | Non-root containers, service isolation, internal DB/queue | 1 | Done-verified | Dockerfiles, compose `data` network `internal: true` | `id` in containers; `ps` shows no published db/valkey ports | |
 | SEC-05 | RULES | Parameterized DB access | 1+ | Done-verified | SQLAlchemy expressions everywhere; LIKE input escaped (`_escape_like`) | `test_list_filters_and_pagination` (`%` is literal) | Two DDL statements in test fixtures use generated names, not user input |
-| SEC-06 | RULES | No sensitive data in logs (path only, no query strings or bodies) | 1 | Done-unverified | `main.py` request log, `SecretStr` key | | Reviewed, not tested by a log-scraping test |
+| SEC-06 | RULES | No sensitive data in logs (path only, no query strings or bodies) | 1 | Done-verified | `main.py` request log, `SecretStr` key | `test_logs_hold_no_query_body_headers_or_key` (marker in query, body, headers and key never reaches a formatted log line or the settings repr) | Covers the app's own loggers; third-party libraries at DEBUG level are not audited |
 | SEC-07 | RULES | Groq key redacted everywhere; print only `x-ratelimit-*` headers | 1+ | Done-verified | `SecretStr`, `scripts/verify_groq.py`, `llm.py` | `test_groq_key_is_never_rendered`, `test_key_not_in_repr_or_errors`; script output | |
 | SEC-08 | RULES | Upload validation (see DOC-03, DOC-04) | 2–3 | Done-verified | `file_validation.py`, upload route, size guard | `test_file_validation.py`, upload tests in `test_api_jobs.py` |  |
 | SEC-09 | RULES | Prompt-injection defense (see EXT-14) | 2 | Done-verified | see EXT-14 | see EXT-14 | |
@@ -155,16 +155,16 @@ Status after Phase 5 (123 requirements): 106 Done-verified, 8 Done-unverified, 5
 | PERF-03 | PDF T7 | Document success rate and failure rate | 5 | Done-verified | `docs/evaluation_report.md` | Success 0.963 (26/27), failure 0.037 (the password-protected file, as intended) | Damaged PDF ran before its review-reason fix |
 | PERF-04 | RULES | Validation P/R; cross-verification accuracy; LLM usage stats | 5 | Done-verified | `docs/evaluation_report.md` | Validation P 0.778, R 1.0; verification 19/19, discrepancy recall 4/4; 51 requests, 50,758 / 39,409 tokens, 10 x 429 | All 4 validation FPs come from the damaged file's partial invoice |
 | PERF-05 | RULES | ~1,000-page benchmark: time and peak memory (non-LLM); measured LLM throughput | 5 | Done-verified | `scripts/benchmark_large_pdf.py`, ADR-048 | 1,000 pages in 656.7 s, peak RSS 1,532 MB, boundaries P 0.989 R 0.9945; Groq 4.63 units/min on 15 units, 0 x 429 | In-process, not via HTTP/Celery; LLM on 15 of 725 units only, not extrapolated |
-| PERF-06 | PDF | Smooth performance, speed, scalability, reliability | all | Not done | | | Judged at the end |
+| PERF-06 | PDF | Smooth performance, speed, scalability, reliability | all | Partial | ADR-048, `pipeline.py`, `workers/` | 1,000-page benchmark (bounded memory, 1,532 MB peak); evaluation 26/27 as expected, 10 x 429 all recovered; recovery and retry tests | Single host, 2 worker processes; scaling out not tested; OCR about 4.9 s per scanned page; Groq free tier caps extraction at about 3 to 4 invoices per minute |
 
 ## Deliverables (DEL)
 
 | Requirement ID | Source | Requirement | Implementation Phase | Status | Source Files | Tests | Known Limitations |
 |---|---|---|---|---|---|---|---|
-| DEL-01 | PDF D1 | Git repository with source code | 1+ | Partial | local repo, conventional commits | `git log` | Local only, never pushed (by rule) |
-| DEL-02 | PDF D2 | README and setup instructions | 1+ | Partial | `README.md` | Commands in it were run | Grows each phase |
-| DEL-03 | PDF D3 | Architecture diagram and database schema | 1 | Done-verified | `docs/architecture.md`, `docs/database_schema.md` | Mermaid CLI renders all 6 diagrams | Future parts marked [planned] |
-| DEL-04 | PDF D4 | Working backend API and frontend | 1 → 4 | Partial | `backend/`, `frontend/` | 290 backend + 12 frontend tests; live run through the stack | Not checked by hand in a browser |
+| DEL-01 | PDF D1 | Git repository with source code | 1+ | Partial | local repo, conventional commits | `git log`; history scanned for keys (none) | Local only; never pushed (by rule). The owner pushes it |
+| DEL-02 | PDF D2 | README and setup instructions | 1+ | Done-verified | `README.md` | Wrap-up: frontend commands in a fresh clone; health, ready, migrate, API demo, all test commands, dataset generation and a 40-page benchmark on the live stack | Full evaluation and 1,000-page benchmark commands ran in Phase 5, not again; no run on a clean machine |
+| DEL-03 | PDF D3 | Architecture diagram and database schema | 1 | Done-verified | `docs/architecture.md`, `docs/database_schema.md` | Mermaid CLI renders all 6 diagrams | |
+| DEL-04 | PDF D4 | Working backend API and frontend | 1 → 4 | Done-verified | `backend/`, `frontend/` | 294 backend + 12 frontend tests; live runs through the stack; headless Chromium check of the live stack (wrap-up, `test_results.md`) | One-off headless browser run, script not in the repo |
 | DEL-05 | PDF D5 | PDF, image, Excel and CSV pipelines | 2–3 | Done-verified | `services/document_processing/`, `services/extraction/`, `services/pipeline.py` | Phase 2 service tests per format; job pipeline e2e for CSV and PDF; live run | Images and XLSX run through the same job code but have no separate job-level test |
 | DEL-06 | PDF D6 | Automated tests and test results | 1+ | Done-verified | `backend/tests`, `scripts/tests`, `frontend/tests`, `docs/test_results.md` | 293 + 15 + 12 passed |  |
 | DEL-07 | PDF D7 | Evaluation report with measured metrics | 5 | Done-verified | `docs/evaluation_report.md`, `docs/evaluation/*.json` | Evaluation and benchmark runs on 2026-12-14 | Synthetic data only |
@@ -176,8 +176,8 @@ Status after Phase 5 (123 requirements): 106 Done-verified, 8 Done-unverified, 5
 | Requirement ID | Source | Requirement | Implementation Phase | Status | Source Files | Tests | Known Limitations |
 |---|---|---|---|---|---|---|---|
 | DEL-10 | RULES | Docker Compose stack with health checks; backend and worker share one image; model weights cached in a volume; CPU-only torch | 1 | Done-verified | `docker-compose.yml`, `backend/Dockerfile` | `compose ps` all healthy; `torch 2.15.0+cpu`; cached second embedding load | |
-| DEL-11 | RULES | Runs on macOS Apple Silicon and Linux | 1 | Partial | env report | macOS arm64 + Linux arm64 verified | Linux amd64 unverified |
+| DEL-11 | RULES | Runs on macOS Apple Silicon and Linux | 1 | Partial | env report | macOS arm64 + Linux arm64 verified; amd64 backend image builds and 240 unit tests pass under emulation | Full stack not run on an amd64 host |
 | DEL-12 | RULES | Versions pinned after verifying compatibility; only the selected OCR engine in requirements | 1 | Done-verified | `requirements.in/.txt` | env report §2–3 | |
 | DEL-13 | RULES | Decisions recorded with alternatives, trade-offs, verification | 1+ | Done-verified | `docs/decisions.md` | n/a (document) | |
 | DEL-14 | RULES | Docs set (architecture, schema, API, evaluation, test results, prompts, disclosure, demo, decisions, environment, traceability) | 1 → 5 | Done-unverified | `docs/` | | AI disclosure: human verification pending; no walkthrough video exists |
-| DEL-15 | RULES | Final audit table with statuses | 5 | Not done | | | |
+| DEL-15 | RULES | Final audit table with statuses | 5 | Done-verified | `docs/final_audit.md` | Counts checked against this file by script | Human review of the audit pending |
