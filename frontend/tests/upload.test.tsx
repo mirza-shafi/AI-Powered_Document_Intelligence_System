@@ -1,0 +1,109 @@
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { UploadView } from "@/components/views/upload";
+import { ApiError, type UploadResponse } from "@/lib/api/client";
+
+import { stubFetch } from "./helpers";
+
+vi.mock("next/link", () => ({
+  default: ({ href, children, ...rest }: { href: string; children: React.ReactNode }) => (
+    <a href={href} {...rest}>
+      {children}
+    </a>
+  ),
+}));
+
+afterEach(() => vi.unstubAllGlobals());
+
+const DOC_ID = "11111111-1111-4111-8111-111111111111";
+
+function pdf(name = "invoice-a.pdf") {
+  return new File(["%PDF-1.7 synthetic"], name, { type: "application/pdf" });
+}
+
+describe("upload flow", () => {
+  it("uploads selected files and follows real processing status until it finishes", async () => {
+    const statuses = [
+      { document_id: DOC_ID, status: "processing", stage: "extract", progress_pct: 40, job: null },
+      { document_id: DOC_ID, status: "completed", stage: "done", progress_pct: 100, job: null },
+    ];
+    let polls = 0;
+    const fetchFn = vi.fn(async (input: RequestInfo | URL) => {
+      expect(String(input)).toContain(`/api/v1/documents/${DOC_ID}/status`);
+      const body = statuses[Math.min(polls++, statuses.length - 1)];
+      return new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
+    });
+    vi.stubGlobal("fetch", fetchFn);
+
+    const upload = vi.fn(async (files: File[], onProgress?: (f: number) => void): Promise<UploadResponse> => {
+      onProgress?.(1);
+      return {
+        accepted: files.length,
+        rejected: 0,
+        items: files.map((f) => ({
+          filename: f.name,
+          accepted: true,
+          document_id: DOC_ID,
+          job_id: "job-1",
+          status: "queued",
+          duplicate_of_document_id: null,
+          error: null,
+        })),
+      } as UploadResponse;
+    });
+
+    const user = userEvent.setup();
+    render(<UploadView upload={upload} />);
+
+    await user.upload(screen.getByLabelText("choose files"), [pdf()]);
+    expect(screen.getByText("invoice-a.pdf")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /Upload 1 file/ }));
+
+    expect(upload).toHaveBeenCalledTimes(1);
+    expect(upload.mock.calls[0][0].map((f) => f.name)).toEqual(["invoice-a.pdf"]);
+
+    // The row links to the document and shows status from the polled /status endpoint, not a fake timer.
+    expect(await screen.findByRole("link", { name: "invoice-a.pdf" })).toHaveAttribute("href", `/documents/${DOC_ID}`);
+    // Stage text only appears while the polled status says the job is running.
+    await screen.findByText("Extract");
+    await waitFor(() => expect(screen.getByText("Completed")).toBeInTheDocument(), { timeout: 4000 });
+    expect(String(fetchFn.mock.calls[0][0])).toContain(`/api/v1/documents/${DOC_ID}/status`);
+    expect(screen.getByRole("progressbar", { name: /Processing progress for invoice-a.pdf/ })).toHaveAttribute(
+      "aria-valuenow",
+      "100",
+    );
+    await waitFor(() =>
+      expect(screen.getByRole("status")).toHaveTextContent("All 1 uploaded documents finished processing"),
+    );
+  });
+
+  it("shows per-file reasons when the server rejects the upload", async () => {
+    stubFetch([]);
+    const upload = vi.fn(async () => {
+      throw new ApiError(400, "UPLOAD_REJECTED", "No file was accepted", [
+        { filename: "notes.pdf", code: "MAGIC_MISMATCH", message: "File content does not match its extension" },
+      ]);
+    });
+    const user = userEvent.setup();
+    render(<UploadView upload={upload} />);
+
+    await user.upload(screen.getByLabelText("choose files"), [pdf("notes.pdf")]);
+    await user.click(screen.getByRole("button", { name: /Upload 1 file/ }));
+
+    expect(await screen.findByText("Rejected")).toBeInTheDocument();
+    expect(screen.getByText("File content does not match its extension")).toBeInTheDocument();
+    expect(screen.getByText("MAGIC_MISMATCH")).toBeInTheDocument();
+  });
+
+  it("removes a selected file before upload", async () => {
+    const user = userEvent.setup();
+    render(<UploadView upload={vi.fn()} />);
+    await user.upload(screen.getByLabelText("choose files"), [pdf("a.pdf"), pdf("b.pdf")]);
+    await user.click(screen.getByRole("button", { name: "Remove a.pdf" }));
+    expect(screen.queryByText("a.pdf")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Upload 1 file/ })).toBeEnabled();
+  });
+});
