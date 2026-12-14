@@ -2,7 +2,7 @@
 
 Extracts invoice data from PDFs, scans, images, Excel and CSV files, checks the arithmetic, flags records for review, cross-checks PDFs against other PDFs and spreadsheets, and makes everything searchable through a REST API and a web UI.
 
-Built for a 5-day AI Engineer assessment. **Current status: Phase 2 (processing and extraction).** File validation, text extraction (digital PDF, OCR, spreadsheets) and invoice extraction with Groq work as backend services and are tested, including against the real Groq API. They are not yet reachable over HTTP: the upload endpoint, background jobs, validation, search and the real UI pages come in later phases. See [Current status](#current-status).
+Built for a 5-day AI Engineer assessment. **Current status: Phase 3 (jobs, validation, API).** Documents can be uploaded over HTTP, are processed by the Celery worker (text extraction, invoice extraction with Groq, validation), and can be inspected, corrected and reprocessed through the REST API. Cross-verification, search and the UI pages come in later phases. See [Current status](#current-status).
 
 ## Stack
 
@@ -103,6 +103,19 @@ curl -s http://localhost:8000/ready     # {"status":"ready","checks":{"database"
 
 `/ready` returns 503 with the failing check marked `fail` if a dependency is down or `./storage` is not writable.
 
+## Try the API
+
+Upload a file, then poll its status and read the extracted invoices (synthetic data only):
+
+```bash
+printf 'Invoice No,Date,Supplier,Customer,Subtotal,Tax,Total,Currency\nDEMO-1,2026-01-15,Northwind Paper Co,Example Retail,100.00,10.00,110.00,USD\n' > demo.csv
+curl -s -F "files=@demo.csv;type=text/csv" http://localhost:8000/api/v1/documents   # note items[0].document_id
+curl -s http://localhost:8000/api/v1/documents/<document_id>/status                 # status, progress_pct, stage
+curl -s http://localhost:8000/api/v1/documents/<document_id>/invoices
+```
+
+Every endpoint is listed in Swagger at `http://localhost:8000/docs` and described in [docs/api_documentation.md](docs/api_documentation.md).
+
 ## Tests
 
 Backend tests run inside the dev image, on the Compose network, against the real PostgreSQL, Valkey and worker:
@@ -158,11 +171,14 @@ Not available yet. A seeded synthetic dataset generator and the evaluation run a
 | Compose stack, health and readiness, JSON logs, error schema | Working, tested |
 | Database schema (11 tables), migration, full-text and vector indexes | Working, tested (including downgrade) |
 | Frontend | Shell with 9 placeholder pages; generated API types |
-| Upload validation and storage (extension, MIME, magic bytes, size, safe paths, SHA-256) | Service working, tested; no HTTP endpoint yet |
+| Upload (multi-file) with validation and storage (extension, MIME, magic bytes, size, safe paths, SHA-256) | Working, tested |
 | Text extraction: digital PDF, per-page OCR decision, image preprocessing + RapidOCR, multi-frame TIFF, XLSX/XLS/CSV | Working, tested |
 | Invoice boundaries, Groq structured extraction, grounding, cache, spreadsheet column mapping | Working, tested (including real Groq calls) |
 | Groq | Verified: `openai/gpt-oss-120b` available, strict `json_schema` works. Free-tier status not confirmable via the API |
-| Background jobs, validation rules, cross-verification, search, embeddings, UI pages | Not started |
+| Background jobs: states, progress, retries, stuck-job recovery, reprocess | Working, tested (including a live run through the worker) |
+| Validation rules, duplicate detection, manual correction with history and revalidation | Working, tested |
+| REST API: documents, invoices, validation errors, history, jobs, stats | Working, tested; see [docs/api_documentation.md](docs/api_documentation.md) |
+| Cross-verification, search, embeddings, UI pages | Not started |
 
 Requirement-by-requirement status: [docs/traceability.md](docs/traceability.md). Environment and dependency checks: [docs/environment_report.md](docs/environment_report.md).
 

@@ -1,6 +1,6 @@
 # Evaluation report
 
-**NOT RUN: the labelled dataset and the evaluation run are planned for a later phase.** Processing and extraction exist (Phase 2) and pass their tests, but test assertions are not an evaluation: no labelled dataset has been generated and no metric below has been measured. No numbers in this file are placeholders. Every metric section stays empty until it has been run.
+**NOT RUN: the labelled dataset and the evaluation run are planned for a later phase.** Processing, extraction and validation exist (Phases 2 and 3) and pass their tests, but test assertions are not an evaluation: no labelled dataset has been generated and no metric below has been measured. No numbers in this file are placeholders. Every metric section stays empty until it has been run.
 
 ## Dataset
 

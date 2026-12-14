@@ -1,6 +1,6 @@
 # Architecture
 
-Status legend: **[built]** exists and is tested (Phase 1 or 2). **[planned]** is a design for later phases and has no code yet.
+Status legend: **[built]** exists and is tested (Phases 1 to 3). **[planned]** is a design for later phases and has no code yet.
 
 ## System overview
 
@@ -27,17 +27,17 @@ flowchart LR
     EX -.->|HTTPS| GROQ[Groq API]
 ```
 
-Built in Phase 1: the frontend shell, FastAPI with `/health` and `/ready`, PostgreSQL with the full schema, Valkey, and a worker running a smoke task. Processing, extraction, validation, embeddings and search are planned.
+Built so far: the frontend shell, PostgreSQL with the full schema, Valkey, the REST API (upload, documents, invoices, corrections, jobs, stats), the Celery worker running the processing pipeline with job recovery, document processing, extraction and validation. Cross-verification, embeddings, search and the UI pages are planned.
 
 ## Component responsibilities
 
 | Component | Responsibility | Status |
 |---|---|---|
 | Frontend (`frontend/`) | 9 pages; all data from the API; types generated from OpenAPI | Shell [built], pages [planned] |
-| API (`backend/app/api`) | Thin routers: validate input, call services, return schemas | Health and readiness [built] |
-| Services (`backend/app/services`) | Business logic: processing, extraction, validation, verification, search | Health, document processing, extraction [built]; validation, verification, search [planned] |
-| Repositories (`backend/app/repositories`) | All DB access, parameterized via SQLAlchemy | Documents, pages, invoices [built]; others [planned] |
-| Workers (`backend/app/workers`) | Celery tasks, job state in the DB, retries, idempotency | Smoke task [built] |
+| API (`backend/app/api`) | Thin routers: validate input, call services, return schemas | Health, readiness, documents, invoices, jobs, stats [built]; search and verify [planned] |
+| Services (`backend/app/services`) | Business logic: processing, extraction, validation, verification, search | Health, document processing, extraction, validation, jobs, corrections [built]; verification, search [planned] |
+| Repositories (`backend/app/repositories`) | All DB access, parameterized via SQLAlchemy | Documents, pages, invoices, jobs, history, corrections [built]; verification, search [planned] |
+| Workers (`backend/app/workers`) | Celery tasks, job state in the DB, retries, idempotency | `documents.process`, `jobs.recover` on a beat schedule [built] |
 | PostgreSQL + pgvector | System of record, full-text and vector indexes | [built] |
 | Valkey | Celery broker and result backend only, not a source of truth | [built] |
 | `./storage` | Original uploaded files (bind mount) | [built] (mount and write check) |
@@ -69,7 +69,7 @@ flowchart TD
     P -->|no| S[completed]
 ```
 
-Status: validation, storage, page extraction, OCR, boundary detection and extraction are [built] as services and tested. The upload endpoint, the Celery task that runs these stages, job states and embeddings are [planned].
+Status: upload, validation, storage, page extraction, OCR, boundary detection, extraction and the Celery task that runs them are [built] and tested. Embeddings are [planned].
 
 The digital-vs-OCR decision per page (`services/document_processing/pdf.py`, ADR-020) uses letters and digits in the text layer, the share of broken-encoding characters, text-block coverage and image coverage. A page is digital when it has at least `PDF_MIN_TEXT_CHARS` usable characters and under 10% broken glyphs, unless it is image-dominated (images cover at least 50% of the page) with a thin text layer (under 200 characters and under 5% text coverage). Otherwise it is rendered at `OCR_RENDER_DPI`, preprocessed and OCRed. A scanned page that already has a real text layer keeps that text. [built]
 
@@ -92,10 +92,11 @@ stateDiagram-v2
     completed --> [*]
 ```
 
-- Job state, progress and attempts live in `processing_jobs`, not in the broker. [built: schema]
-- A partial unique index on `idempotency_key` (document hash + stage) allows at most one queued or processing job per key, which blocks duplicate processing. [built: schema]
+- Job state, progress and attempts live in `processing_jobs`, not in the broker. A worker starts a job only after an atomic `queued → processing` update, so a redelivered message never runs it twice. [built]
+- A partial unique index on `idempotency_key` (document hash + stage) allows at most one queued or processing job per key, which blocks duplicate processing. [built]
 - Tasks use `acks_late` and `reject_on_worker_lost`, so a worker crash re-delivers the message. [built: config]
-- A startup sweep re-queues jobs whose `heartbeat_at` is older than a threshold. [planned]
+- A sweep at worker start and every `JOB_STALE_AFTER_SECONDS / 3` (Celery beat inside the single worker) re-queues processing jobs whose `heartbeat_at` is older than `JOB_STALE_AFTER_SECONDS`, fails them with `STUCK_JOB` when no attempts are left, and re-sends queued jobs whose message was lost. [built]
+- Transient failures (database or queue outage, LLM rate limit, timeout or outage) re-queue the job until `JOB_MAX_ATTEMPTS`; the LLM cache means a retry only re-sends failed units. [built]
 
 ## 4. Extraction and validation workflow
 
@@ -124,9 +125,9 @@ flowchart TD
     M --> N[validation_errors rows + requires_review flag]
 ```
 
-**AI extraction boundary.** The LLM only turns one invoice unit's text into a schema-shaped JSON object. It never decides validity, never sees a whole document, and its output is validated by Pydantic before anything is stored. Document text is untrusted: it goes in a delimited data block whose tags cannot be closed from inside, and the system prompt says to ignore instructions inside it. A deterministic grounding step then nulls any value that is not printed in the source text. Grounding cannot catch a value that the injected text itself prints. Boundary detection, extraction, caching and grounding are [built]; validation rules are [planned].
+**AI extraction boundary.** The LLM only turns one invoice unit's text into a schema-shaped JSON object. It never decides validity, never sees a whole document, and its output is validated by Pydantic before anything is stored. Document text is untrusted: it goes in a delimited data block whose tags cannot be closed from inside, and the system prompt says to ignore instructions inside it. A deterministic grounding step then nulls any value that is not printed in the source text. Grounding cannot catch a value that the injected text itself prints. Boundary detection, extraction, caching, grounding and validation rules are [built].
 
-**Validation boundary.** All checks are pure Python on `Decimal` values, with no LLM, so results are reproducible and unit-testable. [planned]
+**Validation boundary.** All checks are pure Python on `Decimal` values, with no LLM, so results are reproducible and unit-testable. Results are replaced as a set on each run and stored with rule code, severity, field, expected and actual. [built]
 
 ## 5. Cross-verification (PDF-to-PDF and PDF-to-Excel)
 
@@ -151,7 +152,7 @@ PDF-to-PDF uses the same matching with both sides from PDFs and reports duplicat
 
 ## Document lifecycle
 
-`queued → processing → completed | requires_review | failed`, stored in `documents.status` with every transition appended to `processing_history`. A re-upload of identical bytes gets a new row with `duplicate_of_document_id` pointing at the first upload. Reprocessing creates a new job; pages and invoices for that document are replaced inside one transaction. [planned]
+`queued → processing → completed | requires_review | failed`, stored in `documents.status` with every transition appended to `processing_history`. A re-upload of identical bytes gets a new row with `duplicate_of_document_id` pointing at the first upload. Reprocessing creates a new job; pages and invoices for that document are replaced. Completed documents and documents with corrections need `force=true` (ADR-032). [built]
 
 ## Persistence
 
@@ -165,11 +166,11 @@ PostgreSQL is the system of record (see `database_schema.md`). Valkey holds only
 ## Error and retry strategy
 
 - API errors use one schema: `{"error": {"code", "message", "request_id", "details?"}}`. No stack traces, SQL or paths reach the client; they go to the JSON server log with the request id. [built]
-- Workers use bounded retries with exponential backoff and jitter. Groq 429 responses respect `retry-after`; a reset longer than `LLM_MAX_BACKOFF_SECONDS` (for example a spent daily quota) fails fast. The provider also waits when the last `x-ratelimit-remaining-tokens` shows the next request would not fit the token window. Malformed JSON gets one repair retry. Non-retryable errors (corrupt file, password-protected file) fail fast with a specific error code. [built in services; worker-level retries planned]
+- Workers use bounded retries with exponential backoff and jitter. Groq 429 responses respect `retry-after`; a reset longer than `LLM_MAX_BACKOFF_SECONDS` (for example a spent daily quota) fails fast. The provider also waits when the last `x-ratelimit-remaining-tokens` shows the next request would not fit the token window. Malformed JSON gets one repair retry. Non-retryable errors (corrupt file, password-protected file) fail fast with a specific error code. [built]
 
 ## Manual correction workflow
 
-The user edits fields or line items. The API applies the change with an optimistic version check (`invoices.version`), writes one `correction_history` row per changed field, re-runs validation, and updates `requires_review`. [planned]
+The user edits fields or line items. The API applies the change with an optimistic version check (`invoices.version`), writes one `correction_history` row per changed field, re-runs validation, and updates `requires_review`. [built]
 
 ## Security boundaries
 
@@ -178,7 +179,7 @@ The user edits fields or line items. The API applies the change with an optimist
 - Security headers (`nosniff`, `DENY` framing, a restrictive CSP on JSON responses) on the API; `nosniff` and framing headers on the frontend. [built]
 - DB and Valkey sit on an internal network with no published ports. API and frontend ports bind to 127.0.0.1 by default. [built]
 - Containers run as non-root (`app` UID 1000, `node`). [built]
-- Upload validation (extension, declared MIME, magic bytes, size while streaming, zip-bomb and decompression-bomb limits, filename sanitizing, generated paths, `O_EXCL` writes, mode 0640) [built as a service; the upload endpoint is planned].
+- Upload validation (extension, declared MIME, magic bytes, size while streaming, zip-bomb and decompression-bomb limits, filename sanitizing, generated paths, `O_EXCL` writes, mode 0640) [built]. Uploads without `Content-Length`, or larger than the per-request limit, are refused before the body is read. [built]
 - Prompt-injection defenses: data-block delimiters that cannot be closed from inside, untrusted-data system prompt, strict output schema, grounding check. [built]
 - Out of scope: authentication, RBAC, multi-tenancy (known limitation).
 

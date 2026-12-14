@@ -47,9 +47,25 @@ The project owner approved starting Phase 2 and added a Groq API key to the giti
 - Updated the docs: architecture, decisions, environment report, test results, traceability, prompts, this file and the README.
 - Made the local Git commits, each with a co-authored trailer.
 
+## Phase 3 (2026-12-14): what the AI assistant did
+
+The project owner approved starting Phase 3. The assistant then:
+
+- Wrote the validation rules and service in `backend/app/services/validation/` and the ISO 4217 code list.
+- Wrote the job lifecycle (`services/jobs.py`), the pipeline a worker runs (`services/pipeline.py`), the Celery tasks with the recovery sweep and beat schedule (`workers/`), and the correction service (`services/corrections.py`).
+- Wrote the REST API: routers in `api/routes/` (documents, invoices, jobs), shared dependencies, request and response schemas, repository queries, and an upload size guard in `main.py`.
+- Changed the Phase 1 framework error codes from lowercase to UPPER_SNAKE_CASE (ADR-034).
+- Changed extraction to keep the raw printed values, so validation can report unparseable values.
+- Added `ruff.toml` to the dev image after finding that lint inside the image had run without it.
+- Wrote `tests/unit/test_validation_rules.py` and `tests/e2e/test_api_jobs.py` and ran the full suite in the rebuilt image.
+- Ran a live upload through the running stack, with real Groq on one synthetic PDF, and deleted the documents it created afterwards. Also ran the README `curl` upload example and deleted its document.
+- Regenerated the frontend API types from the new OpenAPI schema and ran the frontend checks.
+- Updated the docs: API documentation, architecture, decisions (ADR-027 to ADR-034), test results, traceability, demo script, this file and the README.
+- Made the local Git commits, each with a co-authored trailer.
+
 ## What the human did
 
-The project owner wrote the brief and the engineering rules and made the review decisions (rename the rules file, bind-mount storage, a shorter Phase 1 timebox, a bare frontend shell). For Phase 2 the owner approved the start, configured the Groq API key, and edited `.gitignore` to remove the assessment-material entries (commit `697e4c1`, authored by the owner).
+The project owner wrote the brief and the engineering rules and made the review decisions (rename the rules file, bind-mount storage, a shorter Phase 1 timebox, a bare frontend shell). For Phase 2 the owner approved the start, configured the Groq API key, and edited `.gitignore` to remove the assessment-material entries (commit `697e4c1`, authored by the owner). For Phase 3 the owner approved the start.
 
 Section for the owner to complete:
 

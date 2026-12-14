@@ -164,7 +164,7 @@ Index: [ADR-001](#adr-001-python-fastapi-backend) · [002](#adr-002-groq-free-ti
 - **Choice.** The extension must be on an allowlist. A declared MIME type must fit the extension, though generic `application/octet-stream` is accepted because browsers send it. Magic bytes must match the extension. XLSX must be a ZIP that contains `xl/workbook.xml`, with an uncompressed-size cap against zip bombs. An OLE2 container with an `EncryptionInfo` stream is reported as `PASSWORD_PROTECTED`. CSV must be text. The size limit is checked while streaming to disk. Files are written to `YYYY/MM/<uuid>.<ext>` with `O_EXCL` and mode 0640, via a `.part` file that is renamed only after all checks pass. The SHA-256 is computed while streaming. The original name is kept only as a sanitized display name. Identical bytes are linked with `duplicate_of_document_id`, not rejected.
 - **Alternatives.** `python-magic`/libmagic (another native dependency for seven formats); trusting the MIME type (spoofable).
 - **Limitations.** Encrypted legacy `.xls` files are detected by xlrd when parsed, not at upload time.
-- **Verification.** Verified by unit tests (`test_file_validation.py`: 33 test cases including a real encrypted XLSX made with `msoffcrypto-tool`). The HTTP upload endpoint is not built yet.
+- **Verification.** Verified by unit tests (`test_file_validation.py`: 33 test cases including a real encrypted XLSX made with `msoffcrypto-tool`). The HTTP upload endpoint (Phase 3) is covered by `tests/e2e/test_api_jobs.py`.
 
 ## ADR-020 Per-page digital-vs-OCR heuristic
 
@@ -222,6 +222,54 @@ Index: [ADR-001](#adr-001-python-fastapi-backend) · [002](#adr-002-groq-free-ti
   - The grounding check (ADR-024) runs after the model.
 - **Verification.** Unit tests cover the delimiter break-out and grounding of injected values. A real-Groq e2e test with a document that says to change the total and supplier and to reveal the prompt returned the true values.
 
+## ADR-027 Job state in PostgreSQL, one active job per document
+
+- **Context.** Jobs must survive worker restarts, show real progress, and never run twice for the same document at once.
+- **Choice.** `processing_jobs` is the source of truth; Celery only delivers a job id. A partial unique index allows one queued/processing job per idempotency key (`sha256:document_id:pipeline`), so a second upload click or reprocess request gets the existing job. A worker runs a job only after an atomic `UPDATE … SET status='processing' WHERE status='queued' AND attempts < max_attempts RETURNING`; a redelivered message for a running or finished job is skipped. The job is sent to the broker after the database commit, so the worker always finds the row. If the broker is down, the job stays queued and the recovery sweep sends it later.
+- **Alternatives.** Celery result backend for status (lost on Valkey restart, no history); Celery `acks_late` alone (redelivery still runs a job twice when a worker is slow, not dead).
+- **Trade-off.** Two writes per state change (job and document). The Valkey visibility timeout is 6 hours, so a message from a dead worker is redelivered late; the recovery sweep covers that gap.
+- **Verification.** Verified by e2e tests (idempotent enqueue, exclusive claim, skipped redelivery, broker outage) and a live run through the Compose worker.
+
+## ADR-028 Bounded retries and stuck-job recovery
+
+- **Choice.** `JOB_MAX_ATTEMPTS` (default 3). Corrupt, encrypted or unsupported input fails at once with its error code. Database or queue outages, and invoice units that failed with `LLM_RATE_LIMITED`, `LLM_TIMEOUT` or `LLM_UNAVAILABLE`, put the job back to queued and retry after `JOB_RETRY_DELAY_SECONDS`. LLM results already obtained are cached, so a retry only re-sends failed units. On the last attempt the document goes to `requires_review` with the reason, not to `failed`, so the invoices that were extracted stay usable. A sweep runs at worker start and every `JOB_STALE_AFTER_SECONDS / 3`: a processing job whose heartbeat is older than `JOB_STALE_AFTER_SECONDS` (default 900) goes back to queued, or to failed (`STUCK_JOB`) when no attempts are left. A queued job untouched for that long is sent again. Rows are locked with `SKIP LOCKED`.
+- **Notes.** The schedule runs inside the single worker (`celery worker -B`). With more than one worker container, beat must move to its own service, or the sweep runs twice (harmless because of the locks, but wasteful).
+- **Trade-off.** A page that takes longer than the stale period without a heartbeat would be treated as stuck. Heartbeats are written per committed page batch, so this needs a single page to take 15 minutes.
+- **Verification.** Verified by e2e tests (stale heartbeat requeued and then completed on attempt 2, exhausted job failed with `STUCK_JOB`, lost queued job re-sent, second sweep idle, transient LLM and database errors). Verified at runtime: the worker log shows beat starting and the startup sweep returning `{requeued: 0, failed: 0, redispatched: 0}`. Not verified: an actual worker kill mid-job.
+
+## ADR-029 Validation rules and severities
+
+- **Choice.** Pure Python on `Decimal`, no LLM, no database access in the rules (see the rule table in `api_documentation.md`). Errors are what blocks posting: a missing invoice number, date, supplier or total; unparseable or ambiguous values; arithmetic mismatches over the tolerance; duplicates; extraction flags. Warnings are plausibility hints (missing customer, future or pre-2000 date, negative amounts, mixed currencies). Values that could not be parsed are reported with the printed text (`INVALID_NUMERIC '1O0.00'`), not as missing, because extraction keeps the raw printed value.
+- **Trade-off.** `EXTRACTION_NEEDS_REVIEW` is an error, so truncated or uncertain extractions always reach a person, at the cost of more review items.
+- **Verification.** Verified by 26 unit tests in `test_validation_rules.py` and by e2e tests that store, list and clear results.
+
+## ADR-030 Duplicate policy
+
+- **Choice.** The duplicate key is built from `DUPLICATE_KEY_FIELDS` (default supplier + invoice number + total, normalized; also allowed: invoice_date, customer). It is null if any part is missing, so incomplete invoices never match each other. Only the later invoice is flagged (ordered by creation time, then position in the document), so the original stays clean. Byte-identical files are linked at upload (`duplicate_of_document_id`) and still processed.
+- **Alternatives.** Flag both copies (doubles the review work, and correcting one leaves the other flagged); reject duplicate uploads (loses the audit trail).
+- **Verification.** Verified by e2e test: the second document has two `DUPLICATE_INVOICE` errors and the first has none.
+
+## ADR-031 Corrections with optimistic locking
+
+- **Choice.** `PATCH /invoices/{id}` carries the `version` the client edited. A stale version returns 409 `VERSION_CONFLICT` instead of overwriting someone else's change. Each changed value is written to `correction_history` (old, new, who, why, version). The invoice is revalidated at once. A person's correction removes the extraction flags for the corrected field (`VALUE_NOT_IN_SOURCE`, raw text, ambiguous date); any correction clears `EXTRACTION_NEEDS_REVIEW`. Corrections are refused while a job runs on the document (409 `DOCUMENT_BUSY`).
+- **Verification.** Verified by e2e tests (conflict, no-op rejection, unknown fields, history row, error cleared, document back to `completed`, line add/delete).
+
+## ADR-032 Reprocess requires force for completed or corrected documents
+
+- **Choice.** Reprocessing replaces the extracted invoices, and their corrections go with them (cascade). Failed and review-pending documents reprocess freely. Completed documents, and any document with corrections, need `force=true`, so manual work is not lost by accident.
+- **Verification.** Verified by e2e tests for each case.
+
+## ADR-033 Upload size guard and per-file limits
+
+- **Choice.** Middleware rejects an upload before the multipart body is read: 411 without `Content-Length`, 413 above `MAX_UPLOAD_MB x MAX_FILES_PER_UPLOAD + 1 MB`. Each file is still capped while streaming (ADR-019). At most `MAX_FILES_PER_UPLOAD` files per request.
+- **Trade-off.** Chunked uploads without a length are refused. Browsers always send a length for form uploads.
+- **Verification.** Verified by e2e tests (411, 413, per-file `FILE_TOO_LARGE`).
+
+## ADR-034 Original-file preview headers and uppercase error codes
+
+- **Choice.** `GET /documents/{id}/file` serves the stored file inline with its own CSP (`default-src 'none'`, `frame-ancestors` limited to `CORS_ORIGINS`), `nosniff` and private caching. The global middleware keeps that CSP instead of overwriting it with `DENY`. Separately, the Phase 1 framework error codes (`not_found`, `validation_error`, `internal_error`) were changed to UPPER_SNAKE_CASE, so every code a client sees has one style. No client used them yet.
+- **Verification.** Headers verified by e2e test. Embedding the preview in the frontend is not verified in a browser (Phase 4 UI).
+
 ## Assumptions
 
 Agreed in the Phase 1 review.
@@ -256,3 +304,10 @@ Agreed in the Phase 1 review.
   - Number grounding treated space-separated table columns as one number.
 - **Scope kept.** The upload endpoint, the Celery processing task, job states, validation rules, embeddings and the 1,000-page benchmark are not part of Phase 2 and are not built.
 - **Tooling.** A `ruff.toml` was added (line length 120). The formatter re-wrapped a few Phase 1 files; behaviour is unchanged. Dev-only fixture tools: `xlwt` (writes real `.xls`) and `msoffcrypto-tool` (writes a real encrypted `.xlsx`). Neither is in the runtime image.
+
+## Phase 3 process notes
+
+- **Timebox hits.** None.
+- **Bugs found by tests and fixed.** None in application code. Test-side mistakes fixed: wrong request shape for line-item changes, a fake dispatcher that returned the same task id twice (caught by the unique constraint on `celery_task_id`).
+- **Tooling.** The test container did not see `ruff.toml`, so earlier format checks inside it used the default line length. Fixed by mounting the file; only Phase 3 files needed reformatting.
+- **Scope kept.** No frontend pages (Phase 4), no cross-verification, search or embeddings. No schema migration was needed.

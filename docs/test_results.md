@@ -1,6 +1,115 @@
 # Test results
 
-Raw output of commands run during Phases 1 and 2 on 2026-12-14 (macOS arm64 host, Docker Desktop Linux arm64 VM). Phase 2 comes first; the Phase 1 record follows unchanged. Output is pasted as captured; ANSI colour codes were stripped, and long outputs are trimmed where marked. Mocked (`unit`) and real-service (`e2e`) results are reported separately.
+Raw output of commands run during Phases 1 to 3 on 2026-12-14 (macOS arm64 host, Docker Desktop Linux arm64 VM). The newest phase comes first; earlier records follow unchanged. Output is pasted as captured; ANSI colour codes were stripped, and long outputs are trimmed where marked. Mocked (`unit`) and real-service (`e2e`) results are reported separately.
+
+## Phase 3 (2026-12-14)
+
+Jobs, validation and the REST API. Same host and Docker VM. All commands below ran in this session; output is pasted as captured. The Groq key was never printed.
+
+### Phase 3 summary
+
+| Check | Result |
+|---|---|
+| `pytest -q` (all, rebuilt `docintel-backend:dev` image, no source mounts) | 249 passed in 80.15s (0:01:20) |
+| `pytest -m unit` | 212 passed (37 deselected) |
+| `pytest -m e2e` (real PostgreSQL and Valkey; Groq for the Phase 2 extraction tests) | 37 passed (212 deselected) |
+| New: `tests/unit/test_validation_rules.py` | 26 passed |
+| New: `tests/e2e/test_api_jobs.py` (TestClient on a migrated disposable database; pipeline run in-process; scripted LLM) | 20 passed |
+| Live run through the Compose stack (HTTP upload to `backend`, real Celery worker, real Groq) | CSV and PDF processed; details below |
+| `ruff check app tests scripts`, `ruff format --check app tests scripts` | All checks passed; 96 files already formatted |
+| `docker compose build` + `up -d` | built; 5 services healthy; worker starts beat and runs the recovery sweep |
+| `/health`, `/ready` | 200; `ready` with database, pgvector, queue, storage ok |
+| OpenAPI export + `npm run gen:api` | types regenerated (15 paths) |
+| Frontend `lint`, `typecheck`, `check:api`, `build` | all passed (exit 0) |
+
+What the e2e API tests do and do not cover: they use the real database, real file storage and the real pipeline code, but Celery is replaced by a list dispatcher and the LLM by a scripted provider. Celery delivery and real Groq calls are covered by the live run below and by the Phase 2 Groq tests.
+
+### New tests (verbose)
+
+```
+tests/unit/test_validation_rules.py::test_clean_invoice_has_no_results PASSED [  2%]
+tests/unit/test_validation_rules.py::test_missing_required_field_is_error[invoice_number] PASSED [  4%]
+tests/unit/test_validation_rules.py::test_missing_required_field_is_error[invoice_date] PASSED [  6%]
+tests/unit/test_validation_rules.py::test_missing_required_field_is_error[supplier_name] PASSED [  8%]
+tests/unit/test_validation_rules.py::test_missing_required_field_is_error[total] PASSED [ 10%]
+tests/unit/test_validation_rules.py::test_missing_optional_field_is_warning[customer_name] PASSED [ 13%]
+tests/unit/test_validation_rules.py::test_missing_optional_field_is_warning[tax] PASSED [ 15%]
+tests/unit/test_validation_rules.py::test_missing_optional_field_is_warning[currency] PASSED [ 17%]
+tests/unit/test_validation_rules.py::test_missing_subtotal_falls_back_to_line_sum_for_total PASSED [ 19%]
+tests/unit/test_validation_rules.py::test_unparseable_amount_is_invalid_numeric PASSED [ 21%]
+tests/unit/test_validation_rules.py::test_unparseable_date_is_invalid_date PASSED [ 23%]
+tests/unit/test_validation_rules.py::test_ambiguous_date_is_error PASSED [ 26%]
+tests/unit/test_validation_rules.py::test_ungrounded_value_reported_as_not_in_source PASSED [ 28%]
+tests/unit/test_validation_rules.py::test_unknown_currency_code PASSED   [ 30%]
+tests/unit/test_validation_rules.py::test_future_and_implausible_dates_are_warnings PASSED [ 32%]
+tests/unit/test_validation_rules.py::test_negative_amounts_warn PASSED   [ 34%]
+tests/unit/test_validation_rules.py::test_tax_exceeding_subtotal_warns PASSED [ 36%]
+tests/unit/test_validation_rules.py::test_line_amount_mismatch_and_tolerance PASSED [ 39%]
+tests/unit/test_validation_rules.py::test_line_amount_missing_warns PASSED [ 41%]
+tests/unit/test_validation_rules.py::test_subtotal_mismatch PASSED       [ 43%]
+tests/unit/test_validation_rules.py::test_total_mismatch_uses_decimal_not_float PASSED [ 45%]
+tests/unit/test_validation_rules.py::test_total_mismatch_when_tax_missing_counts_zero PASSED [ 47%]
+tests/unit/test_validation_rules.py::test_currency_inconsistent_in_document PASSED [ 50%]
+tests/unit/test_validation_rules.py::test_duplicate_is_error_and_names_key_fields PASSED [ 52%]
+tests/unit/test_validation_rules.py::test_extraction_review_reasons_force_review PASSED [ 54%]
+tests/unit/test_validation_rules.py::test_multiple_injected_errors_all_reported PASSED [ 56%]
+tests/e2e/test_api_jobs.py::test_upload_mixed_batch_accepts_valid_rejects_invalid PASSED [ 58%]
+tests/e2e/test_api_jobs.py::test_upload_all_rejected_returns_details PASSED [ 60%]
+tests/e2e/test_api_jobs.py::test_upload_too_many_files PASSED            [ 63%]
+tests/e2e/test_api_jobs.py::test_upload_size_guard PASSED                [ 65%]
+tests/e2e/test_api_jobs.py::test_single_file_over_limit_rejected_while_streaming PASSED [ 67%]
+tests/e2e/test_api_jobs.py::test_csv_upload_process_and_read_everything PASSED [ 69%]
+tests/e2e/test_api_jobs.py::test_validation_errors_mark_review_and_correction_revalidates PASSED [ 71%]
+tests/e2e/test_api_jobs.py::test_line_item_correction_add_and_delete PASSED [ 73%]
+tests/e2e/test_api_jobs.py::test_duplicate_invoice_across_documents PASSED [ 76%]
+tests/e2e/test_api_jobs.py::test_list_filters_and_pagination PASSED      [ 78%]
+tests/e2e/test_api_jobs.py::test_unknown_ids_return_404 PASSED           [ 80%]
+tests/e2e/test_api_jobs.py::test_reprocess_rules PASSED                  [ 82%]
+tests/e2e/test_api_jobs.py::test_reprocess_with_corrections_needs_force PASSED [ 84%]
+tests/e2e/test_api_jobs.py::test_enqueue_is_idempotent_and_claim_is_exclusive PASSED [ 86%]
+tests/e2e/test_api_jobs.py::test_stuck_job_recovery PASSED               [ 89%]
+tests/e2e/test_api_jobs.py::test_broker_outage_leaves_job_queued PASSED  [ 91%]
+tests/e2e/test_api_jobs.py::test_corrupt_pdf_fails_with_code PASSED      [ 93%]
+tests/e2e/test_api_jobs.py::test_pdf_with_llm_completes_and_records_usage PASSED [ 95%]
+tests/e2e/test_api_jobs.py::test_transient_llm_error_retries_then_gives_review PASSED [ 97%]
+tests/e2e/test_api_jobs.py::test_transient_infra_error_requeues_then_fails PASSED [100%]
+============================== 46 passed in 8.05s ==============================
+```
+
+### Live run through the running stack
+
+Script: uploads a synthetic CSV (two invoices, one with a total of 221.00 instead of 220.00) and a one-page synthetic PDF in one request to `http://backend:8000`, polls `/status` until both leave queued/processing, prints invoices and history, then deletes the documents it created (rows cascade, stored files removed). The script lives outside the repo (session scratch space) and is not committed.
+
+```
+upload 201 {'accepted': 2, 'rejected': 0}
+doc=7c22f2a4 status=requires_review progress=100 attempts=1 llm_requests=0 tokens_in=0 tokens_out=0 seconds=13.3
+   invoice LIVE-888183-1 110.0000 USD ok []
+   invoice LIVE-888183-2 221.0000 USD review ['TOTAL_MISMATCH']
+   history ['job_queued', 'job_started', 'stage_started', 'stage_completed', 'stage_started', 'stage_completed', 'stage_started', 'stage_completed', 'job_requires_review']
+doc=feb310a5 status=completed progress=100 attempts=1 llm_requests=1 tokens_in=1201 tokens_out=751 seconds=13.5
+   invoice LIVE-888183-P 110.0000 USD ok []
+   history ['job_queued', 'job_started', 'stage_started', 'stage_completed', 'stage_started', 'stage_completed', 'stage_started', 'stage_completed', 'job_completed']
+stats 200
+cleaned up 2 documents
+```
+
+After cleanup: `documents` = 0, `processing_jobs` = 0, no files under `storage/` except `.gitkeep`.
+
+Worker log at start (trimmed to the relevant lines):
+
+```
+celery@… v5.6.3 (recovery)
+  . jobs.recover
+"logger": "celery.beat", "msg": "beat: Starting..."
+"msg": "celery@… ready."
+"msg": "Task jobs.recover[…] succeeded in 0.667…s: {'requeued': 0, 'failed': 0, 'redispatched': 0}"
+```
+
+### Not run in Phase 3
+
+- Killing a worker mid-job and watching recovery in the live stack: NOT RUN (recovery is covered by e2e tests that simulate a stale heartbeat).
+- Original-file preview embedded in a browser: NOT RUN (no UI page yet).
+- Load or concurrency tests of the API: NOT RUN.
 
 ## Phase 2 (2026-12-14)
 

@@ -6,10 +6,10 @@ No recording exists yet. The project owner records the walkthrough after the fin
 
 1. Start the stack: `docker compose up -d`, then `docker compose ps` with all services healthy.
 2. Show `/ready` and Swagger at `/docs`.
-3. Upload a mixed batch (digital PDF, scanned PDF, image, XLSX, CSV). *(needs the upload endpoint and jobs, Phase 3)*
-4. Watch progress in the processing queue. *(needs the upload endpoint and jobs, Phase 3)*
-5. Open a document: pages, extracted invoice, evidence, validation errors. *(Phase 3+)*
-6. Correct a value and watch revalidation clear the error. *(Phase 3+)*
+3. Upload a mixed batch (digital PDF, scanned PDF, image, XLSX, CSV). *(API available; UI upload page in Phase 4. Until then, use Swagger `/docs`)*
+4. Watch progress in the processing queue. *(API: `/documents/{id}/status`, `/jobs`; UI page in Phase 4)*
+5. Open a document: pages, extracted invoice, evidence, validation errors. *(API ready; UI in Phase 4)*
+6. Correct a value and watch revalidation clear the error. *(API `PATCH /invoices/{id}` ready; UI in Phase 4)*
 7. Run PDF-to-Excel cross-verification and walk through the discrepancies. *(Phase 4+)*
 8. Keyword search and semantic search. *(Phase 4+)*
 9. Show the test run and the evaluation report numbers. *(Phase 5)*
