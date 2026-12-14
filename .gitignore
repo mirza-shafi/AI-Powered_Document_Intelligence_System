@@ -1,8 +1,4 @@
-# --- Assessment material: never commit (lives outside the repo) ---
-prompt.md
-phase1_review.md
-assessment.pdf
-Ai_Engineer_Task.pdf
+
 
 # --- Secrets and environment ---
 .env
