@@ -1,6 +1,161 @@
 # Test results
 
-Raw output of commands run during Phases 1 to 3 on 2026-12-14 (macOS arm64 host, Docker Desktop Linux arm64 VM). The newest phase comes first; earlier records follow unchanged. Output is pasted as captured; ANSI colour codes were stripped, and long outputs are trimmed where marked. Mocked (`unit`) and real-service (`e2e`) results are reported separately.
+Raw output of commands run during Phases 1 to 4 on 2026-12-14 (macOS arm64 host, Docker Desktop Linux arm64 VM). The newest phase comes first; earlier records follow unchanged. Output is pasted as captured; ANSI colour codes were stripped, and long outputs are trimmed where marked. Mocked (`unit`) and real-service (`e2e`) results are reported separately.
+
+## Phase 4 (2026-12-14)
+
+Cross-verification, keyword and semantic search, and the nine UI pages. Same host and Docker VM. All commands below ran in this session; output is pasted as captured (ANSI colour codes stripped). The Groq key was never printed.
+
+### Phase 4 summary
+
+| Check | Result |
+|---|---|
+| `pytest -q` (all, rebuilt `docintel-backend:dev` image, no source mounts) | 290 passed in 94.46s (0:01:34) |
+| `pytest -m unit` | 239 passed, 51 deselected |
+| `pytest -m e2e` (real PostgreSQL, Valkey and MiniLM model; Groq for the Phase 2 extraction tests) | 51 passed, 239 deselected |
+| New backend tests: `test_verification_matching.py`, `test_search_units.py`, `test_search_verification.py` | 40 passed |
+| `ruff check .` and `ruff format --check .` (whole backend, migrations included for the first time) | All checks passed; 113 files already formatted |
+| Frontend `npm run lint`, `typecheck`, `check:api`, `build` (host, Node 25.2.0) | all passed; `API types up to date`; 12 routes generated |
+| Frontend `npm test` (Vitest, host Node 25.2.0) | 12 passed |
+| Frontend tests in the image's `deps` stage (Node 22.21.1) | 12 passed |
+| `docker compose build frontend` + `up -d`; all 9 routes over HTTP | built; every route 200 |
+| Live run through the stack (HTTP upload, real worker, real Groq, real MiniLM) | PDF and CSV processed and indexed; verification, three searches; cleaned up |
+| First semantic query after API restart, with background warm-up | 1.5 s (26 s before the change) |
+
+What the tests do and do not cover. Backend e2e tests use the real database and pipeline code with a scripted LLM and, except one test, a hashed bag-of-words embedder; one test loads the real MiniLM model. Frontend tests run in jsdom with `fetch` stubbed: they check what the UI sends and renders, not the real API. The live run is the only end-to-end check through the browser-facing API with the real worker. No page was checked by hand in a browser.
+
+### New backend tests (verbose)
+
+```
+tests/unit/test_verification_matching.py::test_default_settings_give_default_config PASSED
+tests/unit/test_verification_matching.py::test_identical_invoices_match_with_full_score PASSED
+tests/unit/test_verification_matching.py::test_score_components_and_weights PASSED
+tests/unit/test_verification_matching.py::test_amount_difference_needs_review_with_discrepancy PASSED
+tests/unit/test_verification_matching.py::test_number_typo_falls_below_review_threshold PASSED
+tests/unit/test_verification_matching.py::test_currency_conflict_zeroes_total_component PASSED
+tests/unit/test_verification_matching.py::test_missing_values_score_zero_and_are_listed PASSED
+tests/unit/test_verification_matching.py::test_one_to_one_assignment_prefers_best_pair PASSED
+tests/unit/test_verification_matching.py::test_one_right_invoice_cannot_match_twice PASSED
+tests/unit/test_verification_matching.py::test_duplicates_within_a_side_are_reported_and_not_matched PASSED
+tests/unit/test_verification_matching.py::test_threshold_reached_despite_float_weights PASSED
+tests/unit/test_verification_matching.py::test_empty_sides PASSED
+tests/unit/test_verification_matching.py::test_compare_fields_amounts_use_tolerance PASSED
+tests/unit/test_verification_matching.py::test_large_sides_are_fast_enough PASSED
+tests/unit/test_search_units.py::test_short_text_is_one_chunk_and_whitespace_collapsed PASSED
+tests/unit/test_search_units.py::test_long_text_chunks_overlap_and_cover_everything PASSED
+tests/unit/test_search_units.py::test_text_without_spaces_still_terminates PASSED
+tests/unit/test_search_units.py::test_invalid_parameters[800-800] PASSED
+tests/unit/test_search_units.py::test_invalid_parameters[800-900] PASSED
+tests/unit/test_search_units.py::test_invalid_parameters[0-0] PASSED
+tests/unit/test_search_units.py::test_invalid_parameters[100--1] PASSED
+tests/unit/test_search_units.py::test_chunks_keep_page_numbers PASSED
+tests/unit/test_search_units.py::test_chunk_settings_validated PASSED
+tests/unit/test_search_units.py::test_split_headline_marks_highlights PASSED
+tests/unit/test_search_units.py::test_embedder_warmup_runs_in_background_and_can_be_disabled PASSED
+tests/unit/test_search_units.py::test_embedder_warmup_failure_is_logged_not_raised PASSED
+tests/e2e/test_search_verification.py::test_pipeline_indexes_pages PASSED
+tests/e2e/test_search_verification.py::test_reprocess_replaces_chunks PASSED
+tests/e2e/test_search_verification.py::test_index_failure_does_not_fail_document PASSED
+tests/e2e/test_search_verification.py::test_full_text_search_with_highlights PASSED
+tests/e2e/test_search_verification.py::test_full_text_query_syntax_is_safe PASSED
+tests/e2e/test_search_verification.py::test_invoice_filters PASSED
+tests/e2e/test_search_verification.py::test_semantic_search_with_injected_embedder PASSED
+tests/e2e/test_search_verification.py::test_semantic_search_disabled PASSED
+tests/e2e/test_search_verification.py::test_real_embedding_model_finds_meaning_not_words PASSED
+tests/e2e/test_search_verification.py::test_pdf_to_spreadsheet_verification PASSED
+tests/e2e/test_search_verification.py::test_pdf_to_pdf_verification PASSED
+tests/e2e/test_search_verification.py::test_verification_errors PASSED
+tests/e2e/test_search_verification.py::test_verification_limit PASSED
+tests/e2e/test_search_verification.py::test_global_history PASSED
+============================= 40 passed in 27.48s ==============================
+```
+
+### Frontend tests (verbose, host)
+
+```
+ ✓ tests/search.test.tsx > search flow > submits a keyword query into the URL 356ms
+ ✓ tests/search.test.tsx > search flow > renders keyword highlights as marks and never as HTML 45ms
+ ✓ tests/search.test.tsx > search flow > shows semantic results with scores and page references 16ms
+ ✓ tests/search.test.tsx > search flow > shows the server's message when semantic search is turned off 23ms
+ ✓ tests/search.test.tsx > search flow > sends invoice filters and blocks an inverted date range 213ms
+ ✓ tests/correction.test.tsx > correction flow > sends only changed fields with the loaded version and shows the revalidated result 562ms
+ ✓ tests/correction.test.tsx > correction flow > edits, deletes and adds line items 252ms
+ ✓ tests/correction.test.tsx > correction flow > blocks invalid amounts inline without calling the API 69ms
+ ✓ tests/correction.test.tsx > correction flow > explains a version conflict and offers to reload the latest version 173ms
+ ✓ tests/upload.test.tsx > upload flow > uploads selected files and follows real processing status until it finishes 1844ms
+ ✓ tests/upload.test.tsx > upload flow > shows per-file reasons when the server rejects the upload 43ms
+ ✓ tests/upload.test.tsx > upload flow > removes a selected file before upload 40ms
+ Test Files  3 passed (3)
+      Tests  12 passed (12)
+```
+
+### Frontend tests on Node 22.21.1 (image `deps` stage)
+
+```
+v22.21.1
+ Test Files  3 passed (3)
+      Tests  12 passed (12)
+   Start at  09:45:24
+   Duration  17.04s (transform 11.05s, setup 5.53s, import 16.42s, tests 13.22s, environment 9.74s)
+```
+
+### Frontend routes from the rebuilt container
+
+The document id is a random UUID; the page shell returns 200 and the view then shows "not found" from the API.
+
+```
+200 /
+200 /documents
+200 /documents/00000000-0000-4000-8000-000000000000
+200 /upload
+200 /queue
+200 /review
+200 /verification
+200 /search
+200 /history
+```
+
+### Live run through the running stack
+
+Script: upload a synthetic one-invoice PDF and a two-row CSV ledger (one row matches the PDF, one does not), wait for the worker, then call verification and the three searches over HTTP, then delete the two documents (runs, chunks and invoices cascade) and their files. The last line was run separately after restarting the API with the warm-up change.
+
+```
+upload 201 {'accepted': 2, 'rejected': 0}
+doc=pdf status=completed progress=100 llm_requests=1 tokens_in=1203 tokens_out=834
+   index events [('stage_started', 'index', None), ('stage_completed', 'index', {'model': 'sentence-transformers/all-MiniLM-L6-v2', 'pages': 1, 'chunks': 1})]
+doc=csv status=completed progress=100 llm_requests=0 tokens_in=0 tokens_out=0
+   index events [('stage_started', 'index', None), ('stage_completed', 'index', {'model': 'sentence-transformers/all-MiniLM-L6-v2', 'pages': 1, 'chunks': 1})]
+processing seconds=36.5
+stats embedded_chunks delta 2 verification_runs before 0
+global history 200 total 11 first has filename True
+verify 201 pdf_spreadsheet completed {'left_invoices': 1, 'right_invoices': 2, 'outcomes': {'matched': 1, 'unmatched_right': 1}, 'requires_review': 1, 'discrepancies': 0} seconds=0.16
+   result matched 1.0 {'date': 1.0, 'total': 1.0, 'supplier': 1.0, 'invoice_number': 1.0} LIVE-0FBA17-P LIVE-0FBA17-P 2 None
+   result unmatched_right None None None LIVE-0FBA17-X 3 None
+verify same doc 422 VALIDATION_ERROR
+text search total 1 snippet [('Toner', True)]
+invoice search total 3 ['LIVE-0FBA17-P', 'LIVE-0FBA17-P', 'LIVE-0FBA17-X']
+semantic sentence-transformers/all-MiniLM-L6-v2 seconds=26.11 [('live', 1, 0.309), ('live', 1, 0.223)]
+cleaned up 2 documents; leftover runs 0 leftover chunks 0
+first semantic after restart: http=200 seconds=1.517037
+```
+
+Notes on this output:
+- Sending the same document on both sides is refused by request validation (`VALIDATION_ERROR`), before the service.
+- The invoice search counts the PDF invoice and the matching ledger row under the same number, plus the second row.
+- The first semantic query (26.11 s) included loading the model in the API process. Two later queries took 0.38 s and 0.09 s. After adding the warm-up (ADR-042), the API logged the background load at 27.6 s while healthy, and the first query after the restart took 1.5 s.
+
+### Ruff
+
+```
+All checks passed!
+113 files already formatted
+```
+
+### Not run in Phase 4
+
+- Manual check of the pages in a browser (layout, keyboard use, the PDF preview iframe).
+- Linux amd64.
+- Dataset, evaluation and the 1,000-page benchmark (Phase 5).
 
 ## Phase 3 (2026-12-14)
 

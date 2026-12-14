@@ -2,7 +2,7 @@
 
 Sources: **PDF** = the assessment brief (Task n, Deliverable n, or Scenario). **RULES** = `CLAUDE.md`. Statuses: Not done, Partial, Done-unverified, Done-verified. A status changes only when something was implemented, and Done-verified only when a test or command was observed passing (see `test_results.md`).
 
-Status after Phase 3 (123 requirements): 80 Done-verified, 2 Done-unverified, 18 Partial, 23 Not done. (After Phase 2: 55, 3, 27, 38. After Phase 1: 23, 3, 39, 58.)
+Status after Phase 4 (123 requirements): 97 Done-verified, 7 Done-unverified, 8 Partial, 11 Not done. (After Phase 3: 80, 2, 18, 23. After Phase 2: 55, 3, 27, 38. After Phase 1: 23, 3, 39, 58.)
 
 ## Document processing (DOC)
 
@@ -61,10 +61,10 @@ Status after Phase 3 (123 requirements): 80 Done-verified, 2 Done-unverified, 18
 
 | Requirement ID | Source | Requirement | Implementation Phase | Status | Source Files | Tests | Known Limitations |
 |---|---|---|---|---|---|---|---|
-| VER-01 | PDF Scenario, RULES | PDF-to-PDF: duplicates, matches, missing in A/B, field discrepancies | 4 | Not done | `models/verification.py` (storage) | | |
-| VER-02 | PDF Scenario, RULES | PDF-to-Excel/CSV weighted match score (0.5 / 0.2 / 0.1 / 0.2), configurable | 4 | Partial | `core/config.py` (`VERIFY_*`, weights must sum to 1) | `test_config.py` | Config only |
-| VER-03 | RULES | Auto-match threshold and review band | 4 | Partial | `core/config.py` | `test_config.py` | Config only |
-| VER-04 | RULES | Output: matched, unmatched per side, duplicates, discrepancies, source refs, review flags | 4 | Not done | `verification_results` columns | | |
+| VER-01 | PDF Scenario, RULES | PDF-to-PDF: duplicates, matches, missing in A/B, field discrepancies | 4 | Done-verified | `services/verification/` (`matching.py`, `service.py`) | `test_pdf_to_pdf_verification`; matching unit tests |  |
+| VER-02 | PDF Scenario, RULES | PDF-to-Excel/CSV weighted match score (0.5 / 0.2 / 0.1 / 0.2), configurable | 4 | Done-verified | `services/verification/matching.py`, `core/config.py` (`VERIFY_*`) | `test_score_components_and_weights`, `test_pdf_to_spreadsheet_verification`; live run | Greedy one-to-one assignment (ADR-035) |
+| VER-03 | RULES | Auto-match threshold and review band | 4 | Done-verified | `matching.py` (`match`) | `test_amount_difference_needs_review_with_discrepancy`, `test_threshold_reached_despite_float_weights` |  |
+| VER-04 | RULES | Output: matched, unmatched per side, duplicates, discrepancies, source refs, review flags | 4 | Done-verified | `service.py` (`_ref`, summary), `api/routes/verifications.py` | `test_pdf_to_spreadsheet_verification`, `test_duplicates_within_a_side_are_reported_and_not_matched`; live run | Refs are snapshots (ADR-036) |
 
 ## Backend API and workers (API)
 
@@ -73,10 +73,10 @@ Status after Phase 3 (123 requirements): 80 Done-verified, 2 Done-unverified, 18
 | API-01 | PDF T4 | Upload endpoint (multiple files) | 3 | Done-verified | `api/routes/documents.py`, `main.py` (size guard) | upload tests in `test_api_jobs.py` (5); live run |  |
 | API-02 | PDF T4 | Processing status / progress endpoint | 3 | Done-verified | `GET /api/v1/documents/{id}/status`, `services/pipeline.py` | `test_csv_upload_process_and_read_everything`; live run polled to 100% | Polling only; no SSE |
 | API-03 | PDF T4 | Extracted results endpoints (detail, invoices, validation errors) | 3 | Done-verified | `api/routes/documents.py`, `invoices.py` | `test_csv_upload_process_and_read_everything`, `test_validation_errors_mark_review_and_correction_revalidates` |  |
-| API-04 | PDF T4 | Document search endpoints (keyword, semantic) | 4 | Not done | | | |
+| API-04 | PDF T4 | Document search endpoints (keyword, semantic) | 4 | Done-verified | `api/routes/search.py` | `test_full_text_search_with_highlights`, `test_invoice_filters`, `test_semantic_search_*`; live run |  |
 | API-05 | PDF T4 | Manual correction endpoint with history and revalidation | 3 | Done-verified | `api/routes/invoices.py`, `services/corrections.py`, ADR-031 | `test_validation_errors_mark_review_and_correction_revalidates`, `test_line_item_correction_add_and_delete` |  |
 | API-06 | PDF T4 | Reprocess failed jobs | 3 | Done-verified | `POST …/reprocess`, ADR-032 | `test_reprocess_rules`, `test_reprocess_with_corrections_needs_force`, `test_corrupt_pdf_fails_with_code` |  |
-| API-07 | RULES | List with filters + pagination; processing history; dashboard stats; verify endpoint | 3–4 | Partial | `api/routes/documents.py`, `jobs.py`, `repositories/documents.py` | `test_list_filters_and_pagination`, history and stats checks in `test_csv_upload_process_and_read_everything` | Verify endpoint is Phase 4 |
+| API-07 | RULES | List with filters + pagination; processing history; dashboard stats; verify endpoint | 3–4 | Done-verified | `api/routes/documents.py`, `jobs.py` (`/history`), `verifications.py`, `repositories/documents.py` | `test_list_filters_and_pagination`, `test_global_history`, `test_verification_errors`, stats checks |  |
 | API-08 | PDF T4 | Background processing for OCR and AI | 3 | Done-verified | `workers/tasks.py` (`documents.process`), `services/pipeline.py` | live run through the Compose worker; `test_api_jobs.py` (pipeline in-process) |  |
 | API-09 | RULES | Celery states queued/processing/completed/requires_review/failed; progress in DB | 3 | Done-verified | `services/jobs.py`, `pipeline.py`, ADR-027 | `test_csv_upload_process_and_read_everything`, `test_transient_*`, `test_corrupt_pdf_fails_with_code`; live run |  |
 | API-10 | RULES | Idempotent tasks, bounded retries, stuck-job recovery, duplicate-processing prevention | 3 | Done-verified | `services/jobs.py`, `pipeline.py`, `workers/celery_app.py` (beat), ADR-027/028 | `test_enqueue_is_idempotent_and_claim_is_exclusive`, `test_stuck_job_recovery`, `test_broker_outage_leaves_job_queued`, `test_transient_*` (2); worker log shows startup sweep | A real worker kill was not exercised |
@@ -95,28 +95,28 @@ Status after Phase 3 (123 requirements): 80 Done-verified, 2 Done-unverified, 18
 | DB-02 | RULES | PKs, FKs, constraints, indexes, timestamps; NUMERIC for money | 1 | Done-verified | same | parity test + CHECK rejection tests | |
 | DB-03 | RULES | Alembic only, no `create_all()` | 1 | Done-verified | `migrations/` | `test_database_is_at_migration_head`, `test_downgrade_and_reupgrade` | |
 | DB-04 | Phase 1 | Schema documented with Mermaid ER diagram | 1 | Done-verified | `docs/database_schema.md` | Mermaid CLI render (`test_results.md`) | |
-| SRC-01 | PDF T5, RULES | Keyword filtering: invoice no., supplier, customer, doc name, date range, status, currency | 4 | Partial | B-tree / expression indexes | `test_search_indexes_exist` (GIN) | Indexes only |
-| SRC-02 | RULES | Postgres full-text (tsvector + GIN) over extracted text | 4 | Partial | `document_pages.text_search` | FTS query in `test_migration_cycle.py` | No API |
-| SRC-03 | PDF T5, RULES | Semantic search: chunk with overlap, local embeddings, pgvector, refs + scores | 4 | Partial | `document_embeddings`, HNSW index | `test_embedding_column_is_vector_384`, cosine query | No service |
-| SRC-04 | RULES | `VectorStore` interface, pgvector the only implementation | 4 | Not done | | | Design in `architecture.md` |
-| SRC-05 | RULES | Local embeddings `all-MiniLM-L6-v2` | 4 | Partial | `EMBEDDING_MODEL`, `model_cache` volume | env report §4 (dim 384, cache) | Spike only |
+| SRC-01 | PDF T5, RULES | Keyword filtering: invoice no., supplier, customer, doc name, date range, status, currency | 4 | Done-verified | `repositories/search.py` (`search_invoices`) | `test_invoice_filters`; live run |  |
+| SRC-02 | RULES | Postgres full-text (tsvector + GIN) over extracted text | 4 | Done-verified | `repositories/search.py` (`search_text`), `document_pages.text_search` | `test_full_text_search_with_highlights`, `test_full_text_query_syntax_is_safe` | Highlights as segments (ADR-041) |
+| SRC-03 | PDF T5, RULES | Semantic search: chunk with overlap, local embeddings, pgvector, refs + scores | 4 | Done-verified | `services/search/` (`chunking.py`, `service.py`), pipeline `_index` stage | `test_pipeline_indexes_pages`, `test_reprocess_replaces_chunks`, chunking unit tests; live run |  |
+| SRC-04 | RULES | `VectorStore` interface, pgvector the only implementation | 4 | Done-verified | `services/search/vector_store.py` (`VectorStore`, `PgVectorStore`) | `test_semantic_search_with_injected_embedder`, `test_real_embedding_model_finds_meaning_not_words` |  |
+| SRC-05 | RULES | Local embeddings `all-MiniLM-L6-v2` | 4 | Done-verified | `services/search/embedder.py`, `model_cache` volume, startup warm-up | `test_real_embedding_model_finds_meaning_not_words`; live run | CPU only |
 
 ## Frontend (UI)
 
 | Requirement ID | Source | Requirement | Implementation Phase | Status | Source Files | Tests | Known Limitations |
 |---|---|---|---|---|---|---|---|
 | UI-01 | PDF T6, RULES | Next.js App Router, TypeScript, Tailwind, shadcn/ui, Lucide | 1 | Done-verified | `frontend/` | lint, typecheck, build | |
-| UI-02 | RULES | 9 pages: Dashboard, Documents, Upload, Queue, Details, Review, Cross-Verification, Search, History | 1 → 2–4 | Partial | `frontend/src/app/**/page.tsx` | each route returns 200 | Placeholders only |
-| UI-03 | PDF T6 | Upload multiple documents (drag and drop) | 2 | Not done | | | |
-| UI-04 | PDF T6 | Monitor progress (real backend progress) | 2 | Not done | | | |
-| UI-05 | PDF T6 | Inspect extracted information; original document preview | 3 | Not done | | | |
-| UI-06 | PDF T6 | Review validation errors | 3 | Not done | | | |
-| UI-07 | PDF T6 | Correct values (fields and line items) + revalidation | 3 | Not done | | | |
-| UI-08 | PDF T6 | Search processed documents (keyword + semantic) | 4 | Not done | | | |
-| UI-09 | RULES | Verification results; reprocess; filtering and pagination | 4 | Not done | | | |
+| UI-02 | RULES | 9 pages: Dashboard, Documents, Upload, Queue, Details, Review, Cross-Verification, Search, History | 1 → 2–4 | Done-verified | `frontend/src/app/**/page.tsx`, `frontend/src/components/views/` | lint, typecheck, build; all 9 routes return 200 from the container | Not checked by hand in a browser |
+| UI-03 | PDF T6 | Upload multiple documents (drag and drop) | 2 | Done-unverified | `frontend/src/components/views/upload.tsx` | `tests/upload.test.tsx` (file picker, several files, rejection reasons) | Drag-and-drop handler not exercised by a test or in a browser |
+| UI-04 | PDF T6 | Monitor progress (real backend progress) | 2 | Done-verified | `frontend/src/components/views/upload.tsx`, `queue.tsx`, `document-detail.tsx`, `hooks/use-api.ts` | `tests/upload.test.tsx` (polled status to completion) | Polling, not push (ADR-043) |
+| UI-05 | PDF T6 | Inspect extracted information; original document preview | 3 | Done-unverified | `frontend/src/components/views/document-detail.tsx` (invoices, pages, original preview), `review.tsx` |  | No frontend test; iframe preview not checked in a browser |
+| UI-06 | PDF T6 | Review validation errors | 3 | Done-unverified | `frontend/src/components/views/review.tsx`, `document-detail.tsx` (`FindingsTable`) | `tests/correction.test.tsx` checks the state after revalidation | Findings table rendering not asserted |
+| UI-07 | PDF T6 | Correct values (fields and line items) + revalidation | 3 | Done-verified | `frontend/src/components/views/review.tsx`, `src/lib/correction.ts` | `tests/correction.test.tsx` (changed fields only, line add/delete, inline errors, version conflict) |  |
+| UI-08 | PDF T6 | Search processed documents (keyword + semantic) | 4 | Done-verified | `frontend/src/components/views/search.tsx` | `tests/search.test.tsx` (keyword, invoice filters, semantic, disabled) |  |
+| UI-09 | RULES | Verification results; reprocess; filtering and pagination | 4 | Done-unverified | `frontend/src/components/views/verification.tsx`, `document-detail.tsx` (reprocess), list views |  | No frontend test for these; backend endpoints are tested |
 | UI-10 | RULES | API types generated from OpenAPI, no hand-written duplicates | 1 | Done-verified | `scripts/export_openapi.py`, `src/lib/api/schema.d.ts`, `package.json` (`gen:api`, `check:api`) | `npm run check:api` | |
-| UI-11 | RULES | `NEXT_PUBLIC_API_URL` as build arg; browser vs container URL documented | 1 | Done-unverified | `frontend/Dockerfile`, `docker-compose.yml`, README | | No page calls the API yet |
-| UI-12 | RULES | Enterprise style; no fake data; honest loading/empty/error states | 1 → 2–4 | Partial | `globals.css`, `page-placeholder.tsx` | | Bare shell by agreement |
+| UI-11 | RULES | `NEXT_PUBLIC_API_URL` as build arg; browser vs container URL documented | 1 | Done-unverified | `frontend/Dockerfile`, `docker-compose.yml`, README | Image built with the build arg; routes return 200 | Browser-to-API calls not observed in a browser |
+| UI-12 | RULES | Enterprise style; no fake data; honest loading/empty/error states | 1 → 2–4 | Done-unverified | `globals.css`, `components/ui/` |  | Style and states reviewed in code, not in a browser |
 | UI-13 | RULES | Use `reference/*.html` if present | 1 | Done-verified | n/a | Folder absent (checked) | No reference provided; CLAUDE.md style used |
 
 ## Security (SEC)
@@ -146,9 +146,9 @@ Status after Phase 3 (123 requirements): 80 Done-verified, 2 Done-unverified, 18
 | TST-04 | PDF T7 | Tests: spreadsheet parsing | 2 | Done-verified | `tests/unit/test_spreadsheet_parsing.py`, `test_column_mapping.py` | 27 passed | |
 | TST-05 | PDF T7 | Tests: AI extraction (incl. prompt injection) | 2 | Done-verified | `tests/unit/test_extractor.py`, `test_llm_provider.py`, `test_boundaries.py`, `test_normalize.py`; `tests/e2e/test_groq_extraction.py` | 85 passed (2 against real Groq) | |
 | TST-06 | PDF T7 | Tests: validation | 3 | Done-verified | `tests/unit/test_validation_rules.py`, `tests/e2e/test_api_jobs.py` | 26 unit + e2e validation, duplicate and correction tests |  |
-| TST-07 | PDF T7 | Tests: API endpoints | 1 → 3 | Partial | `tests/unit/test_app.py`, `tests/e2e/test_api_jobs.py`, `test_services.py` | 20 API e2e tests passed | Search and verification endpoints are Phase 4 |
+| TST-07 | PDF T7 | Tests: API endpoints | 1 → 3 | Done-verified | `tests/unit/test_app.py`, `tests/e2e/test_api_jobs.py`, `test_search_verification.py`, `test_services.py` | 290 backend tests passed |  |
 | TST-08 | PDF T7 | Tests: failure scenarios | 1 → 3 | Done-verified | readiness 503, generic 500, CHECK rejections; corrupt/encrypted/oversized files; OCR page failure; LLM timeouts, 429, bad output; API 404/409/411/413/422; stuck jobs; broker and DB outages | 249 passed |  |
-| TST-09 | RULES | Frontend tests for upload, correction and search flows | 2–4 | Not done | | | |
+| TST-09 | RULES | Frontend tests for upload, correction and search flows | 2–4 | Done-verified | `frontend/tests/` (upload, correction, search) | 12 tests passed (Node 25.2.0 host, Node 22.21.1 image) |  |
 | TST-10 | RULES | Seeded synthetic dataset with ground truth (layouts, scanned, errors, duplicates, multi-invoice, mismatches) | 5 | Not done | | | |
 | PERF-01 | PDF T7 | Measured extraction accuracy (field-level, line-item P/R/F1) | 5 | Not done | `docs/evaluation_report.md` (formulas) | | NOT RUN |
 | PERF-02 | PDF T7 | Processing time; average time per page | 5 | Not done | | | NOT RUN |
@@ -164,9 +164,9 @@ Status after Phase 3 (123 requirements): 80 Done-verified, 2 Done-unverified, 18
 | DEL-01 | PDF D1 | Git repository with source code | 1+ | Partial | local repo, conventional commits | `git log` | Local only, never pushed (by rule) |
 | DEL-02 | PDF D2 | README and setup instructions | 1+ | Partial | `README.md` | Commands in it were run | Grows each phase |
 | DEL-03 | PDF D3 | Architecture diagram and database schema | 1 | Done-verified | `docs/architecture.md`, `docs/database_schema.md` | Mermaid CLI renders all 6 diagrams | Future parts marked [planned] |
-| DEL-04 | PDF D4 | Working backend API and frontend | 1 → 4 | Partial | `backend/`, `frontend/` | 249 tests; live run through the stack | Frontend pages are Phase 4 |
+| DEL-04 | PDF D4 | Working backend API and frontend | 1 → 4 | Partial | `backend/`, `frontend/` | 290 backend + 12 frontend tests; live run through the stack | Not checked by hand in a browser |
 | DEL-05 | PDF D5 | PDF, image, Excel and CSV pipelines | 2–3 | Done-verified | `services/document_processing/`, `services/extraction/`, `services/pipeline.py` | Phase 2 service tests per format; job pipeline e2e for CSV and PDF; live run | Images and XLSX run through the same job code but have no separate job-level test |
-| DEL-06 | PDF D6 | Automated tests and test results | 1+ | Partial | `backend/tests`, `docs/test_results.md` | 249 passed | Frontend tests (Phase 4) |
+| DEL-06 | PDF D6 | Automated tests and test results | 1+ | Partial | `backend/tests`, `frontend/tests`, `docs/test_results.md` | 290 + 12 passed | Evaluation and benchmark are Phase 5 |
 | DEL-07 | PDF D7 | Evaluation report with measured metrics | 5 | Not done | `docs/evaluation_report.md` | | NOT RUN: Phase 1 foundation only |
 | DEL-08 | PDF D8 | Recorded walkthrough | 5 | Not done | `docs/demo_script.md` | | Human task; no video exists |
 | DEL-09 | PDF D9 | AI prompts and AI-assistance disclosure | 1+ | Partial | `docs/ai_prompts.md`, `docs/ai_disclosure.md` | | Human verification pending |

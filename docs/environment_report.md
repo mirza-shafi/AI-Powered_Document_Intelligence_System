@@ -52,6 +52,17 @@ Global Python was not touched. The dependency checks ran in a temporary uv venv 
 | paddlepaddle | 3.3.1 (macOS) / 3.2.2 (Linux) | OK | 3.3.1: **no aarch64 wheel**; 3.2.2: OK | Linux: **segfault** | Rejected |
 | paddleocr | 3.8.0 | OK | OK | macOS 4/4 lines; Linux crashed | Rejected |
 
+Frontend test tools (devDependencies, pinned exactly; ADR-045):
+
+| Package | Version | Host (Node 25.2.0) | Image `deps` stage (Node 22.21.1) | Runtime test |
+|---|---|---|---|---|
+| vitest (brings vite 8.4.3) | 4.1.12 | OK, no engine warnings | OK | 12 tests pass |
+| jsdom | 29.1.1 | OK | OK | Test environment |
+| @testing-library/react / dom / user-event / jest-dom | 16.3.3 / 10.4.2 / 14.6.15 / 6.10.0 | OK | OK | Used by the tests |
+| @types/node | 22.20.8 | OK | OK | Matches the image's Node major |
+
+vitest 5.1.2, jsdom 31.3.0 and jest-dom 8.0.0 were tried first; npm printed `EBADENGINE` warnings on both Node versions, so they were not used.
+
 Pins: `backend/requirements.in` (direct dependencies) and `backend/requirements.txt` (full universal lock, 116 pins, compiled with `uv pip compile --universal --python-version 3.11 --torch-backend cpu`). Dev tools are in `requirements-dev.txt` (pytest 9.1.0, httpx 0.29.0, ruff 0.15.0); httpx had to be raised from 0.28.1 to match the runtime lock.
 
 ## 3. OCR verification
@@ -82,6 +93,8 @@ Test image: 900x360 PNG drawn with Pillow, 4 known lines ("INVOICE INV-001", "Su
 | Encode one sentence | 0.13–0.16 s | 0.21–0.62 s |
 | Download size on disk | 87 MB (`HF_HOME`) | 88 MB in `/models/sentence-transformers` |
 | Peak RSS | — | 574–595 MB |
+
+In the running API (Phase 4): the first semantic query after a restart took about 26 s while the model loaded; later queries took 0.08–0.38 s over HTTP. With the background warm-up (ADR-042), the load logged 27.6 s while the API stayed healthy, and the first query afterwards took 1.5 s.
 
 Caching: the image sets `HF_HOME=/models/huggingface` and `SENTENCE_TRANSFORMERS_HOME=/models/sentence-transformers`, both on the `model_cache` named volume shared by backend and worker. The second run did not download again. The weights are not baked into the image.
 

@@ -2,7 +2,7 @@
 
 Extracts invoice data from PDFs, scans, images, Excel and CSV files, checks the arithmetic, flags records for review, cross-checks PDFs against other PDFs and spreadsheets, and makes everything searchable through a REST API and a web UI.
 
-Built for a 5-day AI Engineer assessment. **Current status: Phase 3 (jobs, validation, API).** Documents can be uploaded over HTTP, are processed by the Celery worker (text extraction, invoice extraction with Groq, validation), and can be inspected, corrected and reprocessed through the REST API. Cross-verification, search and the UI pages come in later phases. See [Current status](#current-status).
+Built for a 5-day AI Engineer assessment. **Current status: Phase 4 (cross-verification, search, web UI).** Documents are uploaded in the web UI or over HTTP and processed by the Celery worker: text extraction, invoice extraction with Groq, validation and a search index. People can review and correct invoices, search by keyword or meaning, and match invoices between two documents. The dataset, evaluation and 1,000-page benchmark come in Phase 5. See [Current status](#current-status).
 
 ## Stack
 
@@ -114,6 +114,19 @@ curl -s http://localhost:8000/api/v1/documents/<document_id>/status             
 curl -s http://localhost:8000/api/v1/documents/<document_id>/invoices
 ```
 
+Search and cross-verify (after a PDF and a spreadsheet have finished processing):
+
+```bash
+curl -s "http://localhost:8000/api/v1/search/text?q=freight"
+curl -s "http://localhost:8000/api/v1/search/invoices?supplier=northwind&date_from=2026-01-01"
+curl -s "http://localhost:8000/api/v1/search/semantic?q=office+paper+supplies&k=5"
+curl -s -X POST http://localhost:8000/api/v1/verifications \
+  -H 'Content-Type: application/json' \
+  -d '{"left_document_id":"<pdf_id>","right_document_id":"<spreadsheet_id>"}'
+```
+
+The same flows are in the web UI at `http://localhost:3000`: upload, queue, documents, review and correction, cross-verification, search and history.
+
 Every endpoint is listed in Swagger at `http://localhost:8000/docs` and described in [docs/api_documentation.md](docs/api_documentation.md).
 
 ## Tests
@@ -140,7 +153,10 @@ npm run lint
 npm run typecheck
 npm run check:api     # generated API types match frontend/openapi.json
 npm run build
+npm test              # upload, correction and search flows (Vitest, jsdom; API calls stubbed)
 ```
+
+The frontend tests run without the backend. They stub `fetch` and check what the UI sends and shows.
 
 Latest results: [docs/test_results.md](docs/test_results.md).
 
@@ -170,7 +186,7 @@ Not available yet. A seeded synthetic dataset generator and the evaluation run a
 |---|---|
 | Compose stack, health and readiness, JSON logs, error schema | Working, tested |
 | Database schema (11 tables), migration, full-text and vector indexes | Working, tested (including downgrade) |
-| Frontend | Shell with 9 placeholder pages; generated API types |
+| Frontend: 9 pages on live API data, generated API types | Working; lint, type check, build and flow tests pass. Not checked by hand in a browser |
 | Upload (multi-file) with validation and storage (extension, MIME, magic bytes, size, safe paths, SHA-256) | Working, tested |
 | Text extraction: digital PDF, per-page OCR decision, image preprocessing + RapidOCR, multi-frame TIFF, XLSX/XLS/CSV | Working, tested |
 | Invoice boundaries, Groq structured extraction, grounding, cache, spreadsheet column mapping | Working, tested (including real Groq calls) |
@@ -178,7 +194,9 @@ Not available yet. A seeded synthetic dataset generator and the evaluation run a
 | Background jobs: states, progress, retries, stuck-job recovery, reprocess | Working, tested (including a live run through the worker) |
 | Validation rules, duplicate detection, manual correction with history and revalidation | Working, tested |
 | REST API: documents, invoices, validation errors, history, jobs, stats | Working, tested; see [docs/api_documentation.md](docs/api_documentation.md) |
-| Cross-verification, search, embeddings, UI pages | Not started |
+| Cross-verification (PDF to PDF, PDF to spreadsheet) with weighted scores, review band, duplicates, discrepancies and source refs | Working, tested (including a live run) |
+| Keyword search (full-text with highlights, invoice filters) and semantic search (local MiniLM, pgvector) | Working, tested (including the real model) |
+| Dataset, evaluation, 1,000-page benchmark | Not started (Phase 5) |
 
 Requirement-by-requirement status: [docs/traceability.md](docs/traceability.md). Environment and dependency checks: [docs/environment_report.md](docs/environment_report.md).
 
@@ -191,6 +209,10 @@ Requirement-by-requirement status: [docs/traceability.md](docs/traceability.md).
 - The 1,000-page benchmark has not been run, so memory and time on very large PDFs are not measured yet.
 - OCR and boundary rules have only been tested on synthetic documents.
 - Linux amd64 has not been tested.
+- The UI has not been checked by hand in a browser; it is covered by build checks, HTTP checks and tests of the upload, correction and search flows.
+- Progress is polled (every 1.5 to 2 seconds while work is running), not pushed.
+- Cross-verification holds both sides in memory; each side is limited to 2,000 invoices by default.
+- After an API restart the embedding model loads in the background (about 28 s here); semantic queries in that window wait for it.
 - The backend image is about 2.3 GB, mostly PyTorch and ONNX Runtime (CPU builds).
 
 ## AI assistance

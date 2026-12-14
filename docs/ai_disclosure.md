@@ -63,9 +63,27 @@ The project owner approved starting Phase 3. The assistant then:
 - Updated the docs: API documentation, architecture, decisions (ADR-027 to ADR-034), test results, traceability, demo script, this file and the README.
 - Made the local Git commits, each with a co-authored trailer.
 
+## Phase 4 (2026-12-14): what the AI assistant did
+
+The project owner approved starting Phase 4. The assistant then:
+
+- Wrote cross-verification in `backend/app/services/verification/` (scoring, one-to-one assignment, duplicates, discrepancies, source refs) and its repository, schemas and routes.
+- Wrote keyword search (`repositories/search.py`) and semantic search in `backend/app/services/search/` (chunking, `Embedder`, `VectorStore` with pgvector), plus the indexing stage in `services/pipeline.py` and the search routes.
+- Added a global history endpoint and two dashboard counts.
+- Changed two Phase 2/3 behaviours after finding them while testing: spreadsheet rows with a repeated invoice number are now separate records (ADR-038), and the duplicate rule compares invoices of the same source kind only (ADR-037). Two Phase 2 tests were updated to match.
+- Added a background load of the embedding model at API start after the live run showed a slow first query (ADR-042).
+- Enabled ruff on the migration file, which earlier checks had not covered.
+- Wrote the nine frontend pages, UI primitives, API client and hooks in `frontend/src/`, and the Vitest setup and tests in `frontend/tests/`.
+- Chose and pinned the frontend test tool versions after npm reported engine warnings for newer ones (ADR-045).
+- Wrote backend tests (`tests/unit/test_verification_matching.py`, `tests/unit/test_search_units.py`, `tests/e2e/test_search_verification.py`) and ran the backend and frontend suites.
+- Ran a live run through the stack with real Groq on one synthetic PDF and a synthetic CSV, and deleted the documents it created afterwards.
+- Regenerated the frontend API types, rebuilt the images and checked that all nine routes return HTTP 200.
+- Updated the docs: API documentation, architecture, decisions (ADR-035 to ADR-045), test results, traceability, environment report, demo script, this file and the README.
+- Made the local Git commits, each with a co-authored trailer.
+
 ## What the human did
 
-The project owner wrote the brief and the engineering rules and made the review decisions (rename the rules file, bind-mount storage, a shorter Phase 1 timebox, a bare frontend shell). For Phase 2 the owner approved the start, configured the Groq API key, and edited `.gitignore` to remove the assessment-material entries (commit `697e4c1`, authored by the owner). For Phase 3 the owner approved the start.
+The project owner wrote the brief and the engineering rules and made the review decisions (rename the rules file, bind-mount storage, a shorter Phase 1 timebox, a bare frontend shell). For Phase 2 the owner approved the start, configured the Groq API key, and edited `.gitignore` to remove the assessment-material entries (commit `697e4c1`, authored by the owner). For Phase 3 the owner approved the start. For Phase 4 the owner approved the start.
 
 Section for the owner to complete:
 

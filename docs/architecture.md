@@ -1,6 +1,6 @@
 # Architecture
 
-Status legend: **[built]** exists and is tested (Phases 1 to 3). **[planned]** is a design for later phases and has no code yet.
+Status legend: **[built]** exists and is tested (Phases 1 to 4). **[planned]** is a design for a later phase and has no code yet.
 
 ## System overview
 
@@ -27,16 +27,16 @@ flowchart LR
     EX -.->|HTTPS| GROQ[Groq API]
 ```
 
-Built so far: the frontend shell, PostgreSQL with the full schema, Valkey, the REST API (upload, documents, invoices, corrections, jobs, stats), the Celery worker running the processing pipeline with job recovery, document processing, extraction and validation. Cross-verification, embeddings, search and the UI pages are planned.
+Built so far: all of the above. The frontend has the nine pages on live API data; the worker runs processing, extraction, validation and indexing; the API serves documents, invoices, corrections, jobs, history, stats, keyword and semantic search and cross-verification. The dataset, evaluation and 1,000-page benchmark come in Phase 5.
 
 ## Component responsibilities
 
 | Component | Responsibility | Status |
 |---|---|---|
-| Frontend (`frontend/`) | 9 pages; all data from the API; types generated from OpenAPI | Shell [built], pages [planned] |
-| API (`backend/app/api`) | Thin routers: validate input, call services, return schemas | Health, readiness, documents, invoices, jobs, stats [built]; search and verify [planned] |
-| Services (`backend/app/services`) | Business logic: processing, extraction, validation, verification, search | Health, document processing, extraction, validation, jobs, corrections [built]; verification, search [planned] |
-| Repositories (`backend/app/repositories`) | All DB access, parameterized via SQLAlchemy | Documents, pages, invoices, jobs, history, corrections [built]; verification, search [planned] |
+| Frontend (`frontend/`) | 9 pages; all data from the API; types generated from OpenAPI | [built] |
+| API (`backend/app/api`) | Thin routers: validate input, call services, return schemas | Health, readiness, documents, invoices, jobs, history, stats, search, verifications [built] |
+| Services (`backend/app/services`) | Business logic: processing, extraction, validation, verification, search | Health, document processing, extraction, validation, jobs, corrections, verification, search [built] |
+| Repositories (`backend/app/repositories`) | All DB access, parameterized via SQLAlchemy | Documents, pages, invoices, jobs, history, corrections, verification, search [built] |
 | Workers (`backend/app/workers`) | Celery tasks, job state in the DB, retries, idempotency | `documents.process`, `jobs.recover` on a beat schedule [built] |
 | PostgreSQL + pgvector | System of record, full-text and vector indexes | [built] |
 | Valkey | Celery broker and result backend only, not a source of truth | [built] |
@@ -69,7 +69,7 @@ flowchart TD
     P -->|no| S[completed]
 ```
 
-Status: upload, validation, storage, page extraction, OCR, boundary detection, extraction and the Celery task that runs them are [built] and tested. Embeddings are [planned].
+Status: upload, validation, storage, page extraction, OCR, boundary detection, extraction and the Celery task that runs them are [built] and tested. The final indexing stage (chunking and embeddings) is [built] (ADR-039).
 
 The digital-vs-OCR decision per page (`services/document_processing/pdf.py`, ADR-020) uses letters and digits in the text layer, the share of broken-encoding characters, text-block coverage and image coverage. A page is digital when it has at least `PDF_MIN_TEXT_CHARS` usable characters and under 10% broken glyphs, unless it is image-dominated (images cover at least 50% of the page) with a thin text layer (under 200 characters and under 5% text coverage). Otherwise it is rendered at `OCR_RENDER_DPI`, preprocessed and OCRed. A scanned page that already has a real text layer keeps that text. [built]
 
@@ -148,7 +148,7 @@ flowchart TD
     J --> L
 ```
 
-PDF-to-PDF uses the same matching with both sides from PDFs and reports duplicates, matches, missing-in-A/B and field discrepancies. Weights and thresholds come from env and are validated at startup (weights must sum to 1). [built: config] [planned: logic]
+PDF-to-PDF uses the same matching with both sides from PDFs and reports duplicates, matches, missing-in-A/B and field discrepancies. Weights and thresholds come from env and are validated at startup (weights must sum to 1). Candidate pairs are assigned greedily, best score first, each invoice once (ADR-035). The run happens inside the request and stores snapshots of both invoices, so later corrections do not rewrite an old result (ADR-036). [built]
 
 ## Document lifecycle
 
@@ -160,13 +160,17 @@ PostgreSQL is the system of record (see `database_schema.md`). Valkey holds only
 
 ## Keyword and semantic search
 
-- **Keyword.** Filters on invoice number, supplier, customer, document name, date range, status and currency, using B-tree indexes. Full-text search on `document_pages.text_search` (generated `tsvector`, GIN index, `simple` configuration so invoice numbers match exactly). [built: schema]
-- **Semantic.** Pages are chunked with overlap, embedded locally (384 dimensions), and stored in `document_embeddings` with an HNSW cosine index. Queries return chunks with document and page refs and a score. Access goes through a `VectorStore` interface with pgvector as the only implementation. [built: schema] [planned: service]
+- **Keyword.** Filters on invoice number, supplier, customer, document name, date range, status and currency, using B-tree indexes. Full-text search on `document_pages.text_search` (generated `tsvector`, GIN index, `simple` configuration so invoice numbers match exactly). Highlights come back as `{text, highlight}` parts, never HTML (ADR-041). [built]
+- **Semantic.** Pages are split into overlapping chunks (800 characters, 150 overlap, cut at whitespace), embedded locally on CPU (384 dimensions, normalized), and stored in `document_embeddings` with an HNSW cosine index. Queries return chunks with document and page refs and a score. Access goes through a `VectorStore` interface with pgvector as the only implementation (ADR-040). The API loads the model in the background at start (ADR-042). [built]
 
 ## Error and retry strategy
 
 - API errors use one schema: `{"error": {"code", "message", "request_id", "details?"}}`. No stack traces, SQL or paths reach the client; they go to the JSON server log with the request id. [built]
 - Workers use bounded retries with exponential backoff and jitter. Groq 429 responses respect `retry-after`; a reset longer than `LLM_MAX_BACKOFF_SECONDS` (for example a spent daily quota) fails fast. The provider also waits when the last `x-ratelimit-remaining-tokens` shows the next request would not fit the token window. Malformed JSON gets one repair retry. Non-retryable errors (corrupt file, password-protected file) fail fast with a specific error code. [built]
+
+## Frontend
+
+Next.js App Router with client components that call the API from the browser (`NEXT_PUBLIC_API_URL`, baked in at build time). Types come from the generated OpenAPI schema. Progress is polled from the status endpoints until a final state. Filters, pages, tabs and selections are kept in the URL. Status is never shown by color alone: every badge has an icon and a label. Document text is always rendered as text. See ADR-043 and ADR-044. [built]
 
 ## Manual correction workflow
 

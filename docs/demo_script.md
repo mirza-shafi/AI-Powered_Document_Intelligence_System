@@ -2,17 +2,18 @@
 
 No recording exists yet. The project owner records the walkthrough after the final phase.
 
-## Script (structure; filled in once features exist)
+## Script
 
 1. Start the stack: `docker compose up -d`, then `docker compose ps` with all services healthy.
 2. Show `/ready` and Swagger at `/docs`.
-3. Upload a mixed batch (digital PDF, scanned PDF, image, XLSX, CSV). *(API available; UI upload page in Phase 4. Until then, use Swagger `/docs`)*
-4. Watch progress in the processing queue. *(API: `/documents/{id}/status`, `/jobs`; UI page in Phase 4)*
-5. Open a document: pages, extracted invoice, evidence, validation errors. *(API ready; UI in Phase 4)*
-6. Correct a value and watch revalidation clear the error. *(API `PATCH /invoices/{id}` ready; UI in Phase 4)*
-7. Run PDF-to-Excel cross-verification and walk through the discrepancies. *(Phase 4+)*
-8. Keyword search and semantic search. *(Phase 4+)*
-9. Show the test run and the evaluation report numbers. *(Phase 5)*
+3. Upload page: drag in a mixed batch (digital PDF, scanned PDF, image, XLSX, CSV) and one corrupt file. Show the rejection reason and the per-file progress bars.
+4. Processing queue: stages and progress while the worker runs; LLM requests and tokens per job.
+5. Document details: invoices with line items and validation findings, page methods and OCR confidence, page text, the original file, history.
+6. Validation and review: pick an invoice that needs review, correct a value or a line item, save, and show revalidation and the correction history.
+7. Cross-verification: a PDF against its spreadsheet ledger; walk through matched, needs-review and unmatched rows, the score breakdown, discrepancies and source refs.
+8. Search: a keyword query with highlights, invoice filters (supplier, date range), and a semantic query that finds a page without sharing its words.
+9. Dashboard and processing history.
+10. Show the test run and the evaluation report numbers. *(Phase 5)*
 
 ## Recording checklist
 

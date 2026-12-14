@@ -2,7 +2,7 @@
 
 Each record lists the context, the choice, what else was considered, the trade-offs and how far the choice has been verified. "Verified" means a command was run in this repo and its output observed (see `test_results.md` and `environment_report.md`).
 
-Index: [ADR-001](#adr-001-python-fastapi-backend) · [002](#adr-002-groq-free-tier-llm) · [003](#adr-003-ocr-engine-rapidocr-default) · [004](#adr-004-pymupdf-for-pdfs) · [005](#adr-005-deterministic-validation) · [006](#adr-006-postgresql--pgvector) · [007](#adr-007-local-embeddings) · [008](#adr-008-celery--valkey) · [009](#adr-009-local-filesystem-storage-bind-mount) · [010](#adr-010-docker-compose) · [011](#adr-011-page-level-and-invoice-level-processing) · [012](#adr-012-direct-sdk-no-langchainlanggraph) · [013](#adr-013-semantic-search-without-rag-generation) · [014](#adr-014-free-tier-rate-limit-handling) · [015](#adr-015-macos-arm64--docker-compatibility) · [016](#adr-016-schema-conventions) · [017](#adr-017-one-shot-migration-service) · [018](#adr-018-frontend-shell-and-generated-api-types) · [019](#adr-019-upload-validation-and-storage) · [020](#adr-020-per-page-digital-vs-ocr-heuristic) · [021](#adr-021-image-preprocessing) · [022](#adr-022-spreadsheet-parsing-without-dataframes) · [023](#adr-023-deterministic-invoice-boundaries-llm-only-for-ambiguous-groups) · [024](#adr-024-structured-extraction-contract-and-grounding) · [025](#adr-025-spreadsheet-column-mapping-before-the-llm) · [026](#adr-026-prompt-injection-defenses) · [A](#assumptions) · [P1](#phase-1-process-notes) · [P2](#phase-2-process-notes)
+Index: [ADR-001](#adr-001-python-fastapi-backend) · [002](#adr-002-groq-free-tier-llm) · [003](#adr-003-ocr-engine-rapidocr-default) · [004](#adr-004-pymupdf-for-pdfs) · [005](#adr-005-deterministic-validation) · [006](#adr-006-postgresql--pgvector) · [007](#adr-007-local-embeddings) · [008](#adr-008-celery--valkey) · [009](#adr-009-local-filesystem-storage-bind-mount) · [010](#adr-010-docker-compose) · [011](#adr-011-page-level-and-invoice-level-processing) · [012](#adr-012-direct-sdk-no-langchainlanggraph) · [013](#adr-013-semantic-search-without-rag-generation) · [014](#adr-014-free-tier-rate-limit-handling) · [015](#adr-015-macos-arm64--docker-compatibility) · [016](#adr-016-schema-conventions) · [017](#adr-017-one-shot-migration-service) · [018](#adr-018-frontend-shell-and-generated-api-types) · [019](#adr-019-upload-validation-and-storage) · [020](#adr-020-per-page-digital-vs-ocr-heuristic) · [021](#adr-021-image-preprocessing) · [022](#adr-022-spreadsheet-parsing-without-dataframes) · [023](#adr-023-deterministic-invoice-boundaries-llm-only-for-ambiguous-groups) · [024](#adr-024-structured-extraction-contract-and-grounding) · [025](#adr-025-spreadsheet-column-mapping-before-the-llm) · [026](#adr-026-prompt-injection-defenses) · [027](#adr-027-job-state-in-postgresql-one-active-job-per-document) · [028](#adr-028-bounded-retries-and-stuck-job-recovery) · [029](#adr-029-validation-rules-and-severities) · [030](#adr-030-duplicate-policy) · [031](#adr-031-corrections-with-optimistic-locking) · [032](#adr-032-reprocess-requires-force-for-completed-or-corrected-documents) · [033](#adr-033-upload-size-guard-and-per-file-limits) · [034](#adr-034-original-file-preview-headers-and-uppercase-error-codes) · [035](#adr-035-cross-verification-scoring-and-one-to-one-assignment) · [036](#adr-036-verification-runs-synchronously-with-frozen-source-references) · [037](#adr-037-duplicate-check-compares-invoices-of-the-same-source-kind) · [038](#adr-038-repeated-invoice-numbers-in-a-spreadsheet-are-separate-records) · [039](#adr-039-indexing-is-the-last-pipeline-stage-and-does-not-fail-the-document) · [040](#adr-040-vectorstore-interface-over-pgvector) · [041](#adr-041-keyword-highlights-are-returned-as-structured-segments) · [042](#adr-042-embedding-model-loads-in-the-background-at-api-start) · [043](#adr-043-frontend-data-fetching-and-url-state) · [044](#adr-044-correction-form-sends-only-what-changed) · [045](#adr-045-frontend-test-tool-versions) · [A](#assumptions) · [P1](#phase-1-process-notes) · [P2](#phase-2-process-notes) · [P3](#phase-3-process-notes) · [P4](#phase-4-process-notes)
 
 ---
 
@@ -270,6 +270,74 @@ Index: [ADR-001](#adr-001-python-fastapi-backend) · [002](#adr-002-groq-free-ti
 - **Choice.** `GET /documents/{id}/file` serves the stored file inline with its own CSP (`default-src 'none'`, `frame-ancestors` limited to `CORS_ORIGINS`), `nosniff` and private caching. The global middleware keeps that CSP instead of overwriting it with `DENY`. Separately, the Phase 1 framework error codes (`not_found`, `validation_error`, `internal_error`) were changed to UPPER_SNAKE_CASE, so every code a client sees has one style. No client used them yet.
 - **Verification.** Headers verified by e2e test. Embedding the preview in the frontend is not verified in a browser (Phase 4 UI).
 
+## ADR-035 Cross-verification scoring and one-to-one assignment
+
+- **Context.** The brief fixes the weights (invoice number 0.5, supplier 0.2, date 0.1, total 0.2) and asks for an auto-match threshold and a review band.
+- **Choice.** Every left/right pair gets a score from four components, computed as numpy matrices: normalized invoice number equal (0 or 1), supplier `token_sort_ratio` from rapidfuzz divided by 100, date within `VERIFY_DATE_WINDOW_DAYS`, total within `VALIDATION_ROUNDING_TOLERANCE` compared as exact scaled integers (0 when currencies differ). Pairs at or above the review threshold are assigned greedily, highest score first, each invoice used once. At or above the auto threshold the result is `matched`, otherwise `needs_review`. A `matched` pair that still differs on a key field (number, date, supplier, total, currency) is flagged for review. Left-over invoices are `unmatched_left` / `unmatched_right`.
+- **Alternatives.** Optimal assignment (Hungarian algorithm): better on paper, but with the number weight at 0.5 real ties are rare, and greedy order is easier to explain in a review. A blocking index on invoice number: faster at scale, but it would drop pairs whose number was misread, which are exactly the ones a reviewer needs.
+- **Trade-off.** The full matrix is O(left x right) memory, bounded by `VERIFY_MAX_INVOICES_PER_SIDE` (default 2,000; over it returns 422 `TOO_MANY_INVOICES`). A 1,500 x 1,500 run took 0.93 s in the unit test (`--durations`); the test fails above 20 s.
+- **Verification.** Verified by 14 unit tests (weights, thresholds, tolerance, currency conflict, greedy order, duplicates, size) and e2e tests through the API. Live run: 1 matched at score 1.0 and 1 unmatched ledger row.
+
+## ADR-036 Verification runs synchronously with frozen source references
+
+- **Choice.** `POST /verifications` runs the match inside the request and returns the finished run (201). Each result stores a snapshot of both invoices: document name, invoice number, supplier, date, total, currency and page range or sheet and rows. The run stores the config it used. Duplicates within one side are reported as `duplicate_left` / `duplicate_right` with `duplicate_of_invoice_id`. Both sides must be `completed` or `requires_review` (409 `DOCUMENT_NOT_READY`); two spreadsheets are refused (422 `UNSUPPORTED_COMBINATION`). Sending the same id twice fails request validation (422 `VALIDATION_ERROR`).
+- **Alternatives.** A Celery task with polling. Matching 1,500 x 1,500 took 0.93 s, so a queue would add states and UI without a clear benefit at the configured limit.
+- **Trade-off.** Later corrections do not change an old run; the snapshot shows what was compared at the time. Running again gives a fresh result.
+- **Verification.** Verified by e2e tests (each error code above, PDF-to-spreadsheet and PDF-to-PDF runs, refs) and the live run (0.16 s for 1 x 2 invoices). Storing an unexpected failure as a `failed` run is not covered by a test.
+
+## ADR-037 Duplicate check compares invoices of the same source kind
+
+- **Context.** A ledger row that matches a PDF invoice was flagged `DUPLICATE_INVOICE`. That is the expected relationship between a ledger and its invoices, not a duplicate.
+- **Choice.** The validation duplicate rule compares PDFs and images with each other, and spreadsheets with each other. Matches across the two kinds are the job of cross-verification.
+- **Verification.** Verified by e2e tests: a ledger row matching a PDF invoice is not flagged, a repeated ledger row is, and two CSVs with the same row are. Two PDFs with the same invoice are not covered by a separate test. The live run also showed no flag on the matching ledger row.
+
+## ADR-038 Repeated invoice numbers in a spreadsheet are separate records
+
+- **Context.** Phase 2 grouped every row with the same invoice number into one invoice. That hid a real duplicate row further down a ledger.
+- **Choice.** Only consecutive rows with the same number are grouped, and only when the sheet has line-item columns. A later repeat becomes its own invoice and gets the review reason "invoice number already appears on row n of sheet s".
+- **Verification.** Verified by unit tests; two Phase 2 tests that encoded the old grouping were updated on purpose.
+
+## ADR-039 Indexing is the last pipeline stage and does not fail the document
+
+- **Choice.** After validation is committed, the worker splits each page into chunks of `CHUNK_SIZE_CHARS` (800) with `CHUNK_OVERLAP_CHARS` (150) overlap, cutting at whitespace, and embeds them in batches of `EMBEDDING_BATCH_SIZE` with all-MiniLM-L6-v2 on CPU (normalized vectors). A non-transient indexing error is written to history as `stage_failed` with `INDEX_FAILED`; the document keeps its status, because keyword search and the extracted data still work. Reprocessing replaces the document's chunks. With `EMBEDDINGS_ENABLED=false` there is no indexing stage and semantic search returns 503 `SEMANTIC_SEARCH_DISABLED`.
+- **Alternatives.** Indexing in a separate task: one more state to track and one more place to fail.
+- **Verification.** Verified by e2e tests (chunks written, failure recorded without failing the document, chunks replaced on reprocess) and the live run (`stage_completed`, 1 chunk per one-page document).
+
+## ADR-040 `VectorStore` interface over pgvector
+
+- **Choice.** Services call `VectorStore` (`add`, `delete_document`, `search`); `PgVectorStore` is the only implementation. Search uses the HNSW cosine index with `SET LOCAL hnsw.ef_search`, and `hnsw.iterative_scan = relaxed_order` when filtering by document so a filter does not starve the result list. Score = 1 − cosine distance.
+- **Verification.** Verified by e2e tests, including one with the real model: the query "trucks delivering shipments" ranks the freight page first.
+
+## ADR-041 Keyword highlights are returned as structured segments
+
+- **Choice.** `ts_headline` marks matches with control characters that cannot appear in extracted text (they are stripped first). The API splits the headline into `[{text, highlight}]` parts. The UI renders highlighted parts as `<mark>` and everything as text, so document content is never parsed as HTML.
+- **Alternatives.** Returning `<b>` HTML from Postgres and inserting it with `dangerouslySetInnerHTML`: an XSS path for any text in an uploaded document.
+- **Verification.** Verified by unit and e2e tests on the API, and a frontend test that a snippet containing `<img onerror>` renders as text.
+
+## ADR-042 Embedding model loads in the background at API start
+
+- **Context.** The live run showed the first semantic query after a restart taking about 26 s while the model loaded in the API process; later queries took 0.08–0.38 s.
+- **Choice.** A daemon thread loads the model when the API starts (`EMBEDDING_WARMUP`, default on). Health checks are not blocked, and a load failure is logged and left to the search endpoint.
+- **Verification.** Verified: warm-up logged 27.6 s after restart while the API reported healthy, and the first query afterwards took 1.5 s. Unit tests cover the on, off and failure cases.
+
+## ADR-043 Frontend data fetching and URL state
+
+- **Choice.** Client components call the API through one `api()` helper and a small `useApi` hook (abort on change, keep the last data while refreshing, optional polling that slows down after errors). Progress comes from polling the real status endpoints: 1.5 s per uploaded file, 2 s for the queue and active documents, and polling stops at a final state. Filters, pages, tabs and selections live in the URL, so views can be linked and the back button works; those components sit inside `<Suspense>` as Next.js Cache Components require. Uploads use XHR because `fetch` cannot report upload progress.
+- **Alternatives.** A data-fetching library (SWR, TanStack Query): more features than the nine pages use, plus another dependency. Server-sent events: no push channel exists in the backend, and polling a cheap status row is enough here.
+- **Trade-off.** No request deduplication across components; each view fetches what it shows.
+- **Verification.** Verified by lint, type check, production build, the frontend tests and HTTP 200 from all nine routes in the container. Not verified by hand in a browser.
+
+## ADR-044 Correction form sends only what changed
+
+- **Choice.** The form keeps every value as a string. On save it compares with the loaded invoice (amounts compared as decimals, so `100` and `100.0000` are equal) and sends only changed fields, touched line items and the loaded `version`. Format errors are caught in the browser and shown next to the field, with a linked summary that takes focus. Server `VALIDATION_ERROR` locations are mapped back to fields. On `VERSION_CONFLICT` the edit is kept and a "Reload latest version" button is offered.
+- **Verification.** Verified by frontend tests (exact PATCH body, line add and delete, inline error with no request sent, conflict message).
+
+## ADR-045 Frontend test tool versions
+
+- **Choice.** Vitest 4.1.12, jsdom 29.1.1, Testing Library (react 16.3.3, dom 10.4.2, user-event 14.6.15, jest-dom 6.10.0), and `@types/node` 22.20.8 to match the image's Node 22.21.1. Pinned exactly.
+- **Alternatives.** Vitest 5 / jsdom 31 / jest-dom 8: npm reported unsupported-engine warnings for both host Node 25.2.0 and image Node 22.21.1.
+- **Verification.** Verified: 12 tests pass on the host (Node 25.2.0) and inside the `deps` stage of the frontend image (Node 22.21.1).
+
 ## Assumptions
 
 Agreed in the Phase 1 review.
@@ -311,3 +379,14 @@ Agreed in the Phase 1 review.
 - **Bugs found by tests and fixed.** None in application code. Test-side mistakes fixed: wrong request shape for line-item changes, a fake dispatcher that returned the same task id twice (caught by the unique constraint on `celery_task_id`).
 - **Tooling.** The test container did not see `ruff.toml`, so earlier format checks inside it used the default line length. Fixed by mounting the file; only Phase 3 files needed reformatting.
 - **Scope kept.** No frontend pages (Phase 4), no cross-verification, search or embeddings. No schema migration was needed.
+
+## Phase 4 process notes
+
+- **Timebox hits.** None.
+- **Bugs found and fixed.**
+  - Spreadsheet rows were grouped by invoice number across the whole sheet, which hid duplicates (ADR-038).
+  - A ledger row matching its PDF invoice was flagged as a duplicate (ADR-037).
+  - The first semantic query after a restart was slow while the model loaded (ADR-042).
+  - The migration file had never been linted; ruff now covers it with line length relaxed for generated code.
+- **Scope kept.** No dataset generator, evaluation or 1,000-page benchmark (Phase 5).
+

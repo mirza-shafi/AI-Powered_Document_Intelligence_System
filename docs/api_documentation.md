@@ -124,7 +124,10 @@ Paginated history: `field_name` (`total`, `line_items[2].amount`, …), `old_val
 Paginated processing queue, newest first. Filters `status`, `document_id`. Each item includes `document_filename`.
 
 ### `GET /api/v1/stats`
-Counts straight from the database: documents total and by status, pages total and by method, invoices total and requiring review, validation errors by rule, active and failed jobs, and LLM requests, tokens and 429s summed over jobs.
+Counts straight from the database: documents total and by status, pages total and by method, invoices total and requiring review, validation errors by rule, active and failed jobs, LLM requests, tokens and 429s summed over jobs, `verification_runs` and `embedded_chunks`.
+
+### `GET /api/v1/history`
+Processing history across all documents, newest first. Filters `event` (for example `stage_failed`) and `document_id`. Each item adds `document_id` and `document_filename` to the per-document history fields.
 
 ## Validation rule codes
 
@@ -147,6 +150,54 @@ Counts straight from the database: documents total and by status, pages total an
 
 Tolerance: `VALIDATION_ROUNDING_TOLERANCE` (default 0.01). Duplicate key: `DUPLICATE_KEY_FIELDS` (default supplier, invoice_number, total; normalized). Any error-severity result sets `requires_review`.
 
-## Not implemented yet
+## Search
 
-Cross-verification, keyword search and semantic search (Phase 4).
+### `GET /api/v1/search/text`: keyword search over page text
+`q` (1–500 characters) uses web-search syntax: words, `"quoted phrases"`, `OR`, `-excluded`. Postgres full-text search with the `simple` configuration, so invoice numbers match as written. Filters `document_id`, `file_type`, `status`; paginated, best rank first.
+
+Each hit: `document_id`, `document_name`, `file_type`, `page_number`, `sheet_name`, `rank` and `snippet`. The snippet is a list of `{text, highlight}` parts, not HTML. Render highlighted parts as marked text and never insert any part as HTML.
+
+```json
+{"snippet": [{"text": "Road ", "highlight": false}, {"text": "freight", "highlight": true}, {"text": " to Lyon", "highlight": false}]}
+```
+
+### `GET /api/v1/search/invoices`: invoice field filters
+Filters: `invoice_number`, `supplier` (both matched against normalized values, partial match), `customer`, `document_name` (partial, case-insensitive), `date_from`, `date_to` (ISO dates; `date_from` after `date_to` is 422 `INVALID_DATE_RANGE`), `status` (document status), `currency` (3 letters), `requires_review`, `document_id`. Paginated; newest invoice date first.
+
+Each item: invoice id, number, date, supplier, customer, total, currency, `requires_review`, the document id, name and status, and the source reference (`page_start`/`page_end` or `sheet_name`/`row_start`).
+
+### `GET /api/v1/search/semantic`: search by meaning
+`q` (2–1000 characters), `k` (1–200, default 10, capped at `SEMANTIC_MAX_RESULTS`, default 50), `min_score` (−1 to 1, default 0) and `document_id` (repeat the parameter, up to 50). Returns `{query, model, results}`; each result has `document_id`, `document_name`, `page_number`, `chunk_index`, `content` and `score` (cosine similarity, higher is closer). Returns 503 `SEMANTIC_SEARCH_DISABLED` when `EMBEDDINGS_ENABLED=false`.
+
+## Cross-verification
+
+### `POST /api/v1/verifications`: run a verification
+Body: `{"left_document_id": "...", "right_document_id": "..."}`. Runs at once and returns the finished run (201). PDF and image documents can be compared with each other or with a spreadsheet; two spreadsheets cannot.
+
+| Code | Status | When |
+|---|---|---|
+| `VALIDATION_ERROR` | 422 | Missing ids, extra fields, or the same document on both sides |
+| `NOT_FOUND` | 404 | A document does not exist |
+| `DOCUMENT_NOT_READY` | 409 | A document is not `completed` or `requires_review` |
+| `UNSUPPORTED_COMBINATION` | 422 | Both documents are spreadsheets |
+| `TOO_MANY_INVOICES` | 422 | A side has more than `VERIFY_MAX_INVOICES_PER_SIDE` invoices (default 2,000) |
+
+Run fields: `id`, `kind` (`pdf_pdf` or `pdf_spreadsheet`), `status`, both document ids and names, `config` (weights, date window, thresholds and tolerance used) and `summary`:
+
+```json
+{"left_invoices": 1, "right_invoices": 2, "outcomes": {"matched": 1, "unmatched_right": 1}, "requires_review": 1, "discrepancies": 0}
+```
+
+### `GET /api/v1/verifications`
+Paginated runs, newest first. Filter `document_id` (either side).
+
+### `GET /api/v1/verifications/{id}` and `GET /api/v1/verifications/{id}/results`
+Results are paginated and filter by `outcome` and `requires_review`. Each result:
+
+- `outcome`: `matched`, `needs_review` (score in the review band), `unmatched_left`, `unmatched_right`, `duplicate_left`, `duplicate_right` (same duplicate key as another invoice on the same side).
+- `score` and `score_breakdown` (`invoice_number`, `supplier`, `date`, `total`, each 0–1 before weighting).
+- `discrepancies`: `{field, kind, left, right}` with `kind` `mismatch`, `missing_left` or `missing_right`.
+- `left_ref`, `right_ref`: a snapshot taken when the run was made: document id and name, invoice id, number, supplier, date, total, currency, and `page_start`/`page_end` or `sheet_name`/`row_start`/`row_end`. Duplicates also carry `duplicate_of_invoice_id`.
+- `requires_review`: true for anything not auto-matched, and for a match that still differs on number, date, supplier, total or currency.
+
+Weights and thresholds come from `VERIFY_*` settings; the total uses `VALIDATION_ROUNDING_TOLERANCE`. See ADR-035 and ADR-036.
