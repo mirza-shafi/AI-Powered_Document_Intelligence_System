@@ -39,7 +39,7 @@ storage/*
 !storage/.gitkeep
 
 # --- Model weights and caches ---
-models/
+/models/
 .cache/
 *.onnx
 *.pdparams
