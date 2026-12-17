@@ -88,7 +88,8 @@ describe("correction flow", () => {
       { method: "PATCH", match: /\/api\/v1\/invoices\/[^/?]+$/, body: fixed },
     ]);
     const user = userEvent.setup();
-    render(<InvoiceEditor invoiceId={ID} />);
+    const onSaved = vi.fn();
+    render(<InvoiceEditor invoiceId={ID} onSaved={onSaved} />);
 
     const total = await screen.findByLabelText("Total");
     expect(total).toHaveValue("115.00");
@@ -109,6 +110,9 @@ describe("correction flow", () => {
     expect(await screen.findAllByText(/Saved as version 4/)).not.toHaveLength(0);
     expect(screen.getByText("Valid")).toBeInTheDocument();
     expect(screen.getByText("No validation findings.")).toBeInTheDocument();
+    // The review queue reloads through this callback, so the fixed invoice leaves "Needs review".
+    expect(onSaved).toHaveBeenCalledTimes(1);
+    expect(onSaved.mock.calls[0][0]).toMatchObject({ version: 4, requires_review: false });
   });
 
   it("edits, deletes and adds line items", async () => {

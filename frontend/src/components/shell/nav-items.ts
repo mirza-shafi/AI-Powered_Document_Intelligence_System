@@ -40,8 +40,6 @@ export const NAV_SECTIONS: NavSection[] = [
   },
 ];
 
-export const NAV_ITEMS: NavItem[] = NAV_SECTIONS.flatMap((s) => s.items);
-
 export function isActive(pathname: string | null, href: string): boolean {
   if (pathname === null) return false;
   return href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(`${href}/`);

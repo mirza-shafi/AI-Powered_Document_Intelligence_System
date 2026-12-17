@@ -26,8 +26,8 @@ export function useUrlParams(): [URLSearchParams, (updates: Record<string, strin
   return [params, set];
 }
 
-export function pageParam(params: URLSearchParams): number {
-  const n = Number(params.get("page") ?? "1");
+export function pageParam(params: URLSearchParams, key = "page"): number {
+  const n = Number(params.get(key) ?? "1");
   return Number.isInteger(n) && n > 0 ? n : 1;
 }
 

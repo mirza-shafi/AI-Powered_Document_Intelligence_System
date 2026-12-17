@@ -67,7 +67,8 @@ export function WorkspaceMenu() {
                 {ok ? "All services ready" : "Some services are not ready"}
               </p>
               <ul className="mt-1 grid grid-cols-2 gap-x-3 text-muted-foreground">
-                {Object.entries(health.checks).map(([k, v]) => (
+                {/* A 503 from a proxy or an error body may arrive without `checks`. */}
+                {Object.entries(health.checks ?? {}).map(([k, v]) => (
                   <li key={k} className="flex justify-between gap-2">
                     <span>{humanize(k)}</span>
                     <span className={v === "ok" ? "text-success-foreground" : "text-error-foreground"}>{v}</span>

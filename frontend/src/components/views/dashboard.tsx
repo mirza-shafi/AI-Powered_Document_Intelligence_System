@@ -27,7 +27,7 @@ import { DASHBOARD_GRID, DashboardSkeleton } from "@/components/ui/skeletons";
 import { useApi } from "@/hooks/use-api";
 import type { DashboardStats, JobListItem, Page } from "@/lib/api/client";
 import { formatDateTime, formatNumber, formatRelative, humanize } from "@/lib/format";
-import { cn } from "@/lib/utils";
+import { cn, isPlainRowClick } from "@/lib/utils";
 
 const STATUS_ORDER = ["queued", "processing", "completed", "requires_review", "failed"] as const;
 const STATUS_CHART: Record<string, { label: string; stroke: string; swatch: string }> = {
@@ -328,7 +328,7 @@ function RecentJobs({ state }: { state: ReturnType<typeof useApi<Page<JobListIte
                   className="cursor-pointer"
                   // The filename link is the keyboard path; a row click is a mouse convenience.
                   onClick={(e) => {
-                    if (!(e.target as HTMLElement).closest("a")) router.push(`/documents/${j.document_id}`);
+                    if (isPlainRowClick(e, "a")) router.push(`/documents/${j.document_id}`);
                   }}
                 >
                   <Td className="max-w-64">

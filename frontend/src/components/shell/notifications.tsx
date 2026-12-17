@@ -23,7 +23,8 @@ export const NOTIFY_EVENTS: Record<string, { icon: LucideIcon; tone: string; tit
   job_failed: { icon: XCircle, tone: "text-error", title: "Processing failed" },
 };
 const PER_EVENT = 10;
-const POLL_MS = 30_000;
+// Low-priority feed: poll once a minute; useApi pauses it while the tab is hidden.
+const POLL_MS = 60_000;
 const STORE_KEY = "cdi.notifications.read";
 
 type ReadState = { upTo: number; ids: number[] };

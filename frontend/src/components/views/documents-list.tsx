@@ -26,6 +26,7 @@ import { useApi, useDebounced } from "@/hooks/use-api";
 import { pageParam, useUrlParams } from "@/hooks/use-url-params";
 import { qs, type DocumentSummary, type Page } from "@/lib/api/client";
 import { formatBytes, formatShortDate } from "@/lib/format";
+import { isPlainRowClick } from "@/lib/utils";
 
 const PAGE_SIZE = 25;
 export const STATUSES = [
@@ -45,10 +46,13 @@ export function DocumentsListView() {
   const page = pageParam(params);
   const urlName = params.get("filename") ?? "";
   const [name, setName] = useState(urlName);
-  const filename = useDebounced(name.trim());
+  const typed = name.trim();
+  const filename = useDebounced(typed);
   useEffect(() => {
-    if (filename !== urlName) setParams({ filename, page: null });
-  }, [filename, urlName, setParams]);
+    // Only write once the debounce has caught up with the input, so clearing or resetting the box
+    // does not push the stale debounced value back into the URL.
+    if (filename === typed && filename !== urlName) setParams({ filename, page: null });
+  }, [filename, typed, urlName, setParams]);
 
   const path = `/api/v1/documents${qs({ status, file_type: fileType, filename: urlName, page, page_size: PAGE_SIZE })}`;
   const docs = useApi<Page<DocumentSummary>>(path, {
@@ -172,7 +176,7 @@ export function DocumentsListView() {
                   className="cursor-pointer"
                   onClick={(e) => {
                     // Mouse convenience; the name link and the action menu are the keyboard paths.
-                    if (!(e.target as HTMLElement).closest("a,button,[role=menu]")) router.push(`/documents/${d.id}`);
+                    if (isPlainRowClick(e)) router.push(`/documents/${d.id}`);
                   }}
                 >
                   <Td className="max-w-80">

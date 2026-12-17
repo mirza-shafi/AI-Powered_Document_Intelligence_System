@@ -10,8 +10,6 @@ export type ErrorResponse = S["ErrorResponse"];
 export type DocumentSummary = S["DocumentSummary"];
 export type DocumentDetail = S["DocumentDetail"];
 export type DocumentStatusOut = S["DocumentStatusOut"];
-export type DocumentStatus = DocumentSummary["status"];
-export type FileType = DocumentSummary["file_type"];
 export type PageText = S["PageText"];
 export type JobOut = S["JobOut"];
 export type JobListItem = S["JobListItem"];
@@ -105,21 +103,35 @@ export async function getReadiness(signal?: AbortSignal): Promise<ReadinessRespo
   return (await res.json()) as ReadinessResponse;
 }
 
+/** Generous ceiling for one multipart upload (20 files of up to 100 MB on a slow link). */
+export const UPLOAD_TIMEOUT_MS = 15 * 60 * 1000;
+
 /**
  * Multipart upload with progress. fetch() cannot report upload progress, so this uses XHR.
- * Resolves with the server's per-file results; rejects with ApiError (e.g. 413, UPLOAD_REJECTED).
+ * Resolves with the server's per-file results; rejects with ApiError (e.g. 413, UPLOAD_REJECTED,
+ * UPLOAD_TIMEOUT), or with a DOMException named "AbortError" when `signal` aborts the request.
  */
-export function uploadDocuments(files: File[], onProgress?: (fraction: number) => void): Promise<UploadResponse> {
+export function uploadDocuments(
+  files: File[],
+  onProgress?: (fraction: number) => void,
+  signal?: AbortSignal,
+): Promise<UploadResponse> {
   return new Promise((resolve, reject) => {
+    if (signal?.aborted) return reject(new DOMException("Upload cancelled", "AbortError"));
     const form = new FormData();
     files.forEach((f) => form.append("files", f, f.name));
     const xhr = new XMLHttpRequest();
+    const onAbortSignal = () => xhr.abort();
+    const done = () => signal?.removeEventListener("abort", onAbortSignal);
+    signal?.addEventListener("abort", onAbortSignal, { once: true });
     xhr.open("POST", apiUrl("/api/v1/documents"));
     xhr.responseType = "json";
+    xhr.timeout = UPLOAD_TIMEOUT_MS;
     xhr.upload.onprogress = (e) => {
       if (e.lengthComputable && onProgress) onProgress(e.loaded / e.total);
     };
     xhr.onload = () => {
+      done();
       const body = xhr.response as UploadResponse | ErrorResponse | null;
       if (xhr.status === 201 && body && "items" in body) return resolve(body);
       if (body && "error" in body) {
@@ -127,8 +139,18 @@ export function uploadDocuments(files: File[], onProgress?: (fraction: number) =
       }
       reject(new ApiError(xhr.status, "HTTP_ERROR", `Upload failed (${xhr.status})`));
     };
-    xhr.onerror = () =>
+    xhr.onerror = () => {
+      done();
       reject(new ApiError(0, "NETWORK_ERROR", "The API could not be reached. Check that the backend is running."));
+    };
+    xhr.ontimeout = () => {
+      done();
+      reject(new ApiError(0, "UPLOAD_TIMEOUT", "The upload took too long and was stopped. Try fewer or smaller files."));
+    };
+    xhr.onabort = () => {
+      done();
+      reject(new DOMException("Upload cancelled", "AbortError"));
+    };
     xhr.send(form);
   });
 }

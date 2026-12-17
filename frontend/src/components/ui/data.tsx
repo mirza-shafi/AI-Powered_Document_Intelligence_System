@@ -20,10 +20,6 @@ import { cn } from "@/lib/utils";
 
 // --- surfaces ----------------------------------------------------------------------------------
 
-export function Card({ className, ...props }: React.ComponentProps<"div">) {
-  return <div className={cn("rounded-lg border bg-card shadow-card", className)} {...props} />;
-}
-
 /** A titled card. The heading is an h2 so every page has a clean outline under its h1. */
 export function Section({
   title,

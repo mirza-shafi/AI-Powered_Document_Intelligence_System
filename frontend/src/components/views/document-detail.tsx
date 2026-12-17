@@ -6,6 +6,7 @@ import {
   ChevronDown,
   Download,
   FileSearch,
+  FileX,
   GitCompare,
   ListChecks,
   PencilLine,
@@ -43,10 +44,10 @@ import {
 } from "@/components/ui/data";
 import { FieldsSkeleton } from "@/components/ui/skeletons";
 import { useApi } from "@/hooks/use-api";
-import { useOptimisticParam, useUrlParams } from "@/hooks/use-url-params";
+import { pageParam, useOptimisticParam, useUrlParams } from "@/hooks/use-url-params";
 import type { DocumentDetail, HistoryEvent, InvoiceOut, Page, PageText } from "@/lib/api/client";
 import { formatAmount, formatBytes, formatDate, formatDateTime, formatShortDate, formatStage, humanize, sourceRef } from "@/lib/format";
-import { cn } from "@/lib/utils";
+import { cn, isUuid } from "@/lib/utils";
 
 type Evidence = { page?: number | null; snippet?: string; sheet?: string | null; row?: number | null };
 
@@ -65,12 +66,15 @@ export function DocumentDetailView() {
   const { id } = useParams<{ id: string }>();
   const [params, setParams] = useUrlParams();
   const [tab, setTab] = useOptimisticParam(params.get("tab") ?? "data");
-  const [viewerPage, setViewerPage] = useOptimisticParam(Math.max(1, Number(params.get("page") ?? "1") || 1));
-  const doc = useApi<DocumentDetail>(`/api/v1/documents/${id}`, {
+  const [viewerPage, setViewerPage] = useOptimisticParam(pageParam(params));
+  // A malformed id is never sent to the API; it shows the not-found state below.
+  const validId = isUuid(id);
+  const base = validId ? `/api/v1/documents/${encodeURIComponent(id)}` : null;
+  const doc = useApi<DocumentDetail>(base, {
     pollMs: 2000,
     keepPolling: (d) => ACTIVE_STATUSES.has(d.status),
   });
-  const invoices = useApi<InvoiceOut[]>(`/api/v1/documents/${id}/invoices`);
+  const invoices = useApi<InvoiceOut[]>(base && `${base}/invoices`);
   const actions = useDocumentActions(doc.reload);
   useBreadcrumbLabel(doc.data?.original_filename);
   useDocumentTitle(doc.data?.original_filename);
@@ -84,6 +88,24 @@ export function DocumentDetailView() {
     prev.current = status;
   }, [status, reloadInvoices]);
 
+  if (!validId) {
+    return (
+      <div className="mx-auto max-w-3xl">
+        <PageHeader title="Document details" />
+        <EmptyState
+          icon={FileX}
+          title="Document not found"
+          action={
+            <Link href="/documents" className={buttonVariants()}>
+              Back to documents
+            </Link>
+          }
+        >
+          This link does not point to a valid document.
+        </EmptyState>
+      </div>
+    );
+  }
   if (doc.error && !doc.data) {
     return (
       <div className="mx-auto max-w-3xl">
@@ -534,7 +556,7 @@ export function FindingsTable({ inv }: { inv: Pick<InvoiceOut, "validation_error
 
 function ProcessingPanel({ doc, onGoToPage }: { doc: DocumentDetail; onGoToPage: (p: number) => void }) {
   const [selected, setSelected] = useState<number>();
-  const page = useApi<PageText>(selected ? `/api/v1/documents/${doc.id}/pages/${selected}` : null);
+  const page = useApi<PageText>(selected ? `/api/v1/documents/${encodeURIComponent(doc.id)}/pages/${selected}` : null);
   const job = doc.latest_job;
   return (
     <div className="space-y-5">
@@ -613,8 +635,8 @@ function ProcessingPanel({ doc, onGoToPage }: { doc: DocumentDetail; onGoToPage:
 
 function HistoryPanel({ id, active }: { id: string; active: boolean }) {
   const [params, setParams] = useUrlParams();
-  const page = Math.max(1, Number(params.get("hpage") ?? "1") || 1);
-  const history = useApi<Page<HistoryEvent>>(`/api/v1/documents/${id}/history?page=${page}&page_size=50`, {
+  const page = pageParam(params, "hpage");
+  const history = useApi<Page<HistoryEvent>>(`/api/v1/documents/${encodeURIComponent(id)}/history?page=${page}&page_size=50`, {
     pollMs: active ? 2000 : undefined,
   });
   if (history.error) return <ErrorState error={history.error} onRetry={history.reload} />;

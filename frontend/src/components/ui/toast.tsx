@@ -21,6 +21,7 @@ const ToastContext = createContext<ToastApi | null>(null);
 /**
  * Global toasts. Callers only raise one after the operation it describes has actually finished.
  * Errors are announced assertively, everything else politely.
+ * Error toasts stay until dismissed (WCAG 2.2.1: no time limit on reading them); the rest close after 5 s.
  */
 export function ToastProvider({ children }: { children: React.ReactNode }) {
   const [items, setItems] = useState<ToastItem[]>([]);
@@ -39,7 +40,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
     (kind: ToastKind, title: string, description?: string) => {
       const id = ++nextId.current;
       setItems((prev) => [...prev.slice(-3), { id, kind, title, description }]);
-      timers.current.set(id, setTimeout(() => dismiss(id), kind === "error" ? 8000 : 5000));
+      if (kind !== "error") timers.current.set(id, setTimeout(() => dismiss(id), 5000));
     },
     [dismiss],
   );

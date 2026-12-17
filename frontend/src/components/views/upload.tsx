@@ -1,6 +1,6 @@
 "use client";
 
-import { AlertTriangle, CheckCircle2, FileUp, FolderOpen, RotateCw, Trash2, Upload as UploadIcon, X, XCircle } from "lucide-react";
+import { AlertTriangle, Ban, CheckCircle2, FileUp, FolderOpen, RotateCw, Trash2, Upload as UploadIcon, X, XCircle } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 
@@ -22,6 +22,8 @@ export const ACCEPTED = [".pdf", ".jpg", ".jpeg", ".png", ".tif", ".tiff", ".xls
 const DEFAULT_MAX_MB = 100;
 const DEFAULT_MAX_FILES = 20;
 const ACTIVE = new Set(["queued", "processing"]);
+/** Per-file status poll; useApi pauses it while the tab is hidden. */
+const STATUS_POLL_MS = 3000;
 
 function extOf(name: string): string {
   const i = name.lastIndexOf(".");
@@ -38,7 +40,13 @@ function check(f: File): Check {
   return { state: "ready", message: "Ready" };
 }
 
-export function UploadView({ upload = uploadDocuments }: { upload?: typeof uploadDocuments }) {
+export function UploadView({
+  upload = uploadDocuments,
+  statusPollMs = STATUS_POLL_MS,
+}: {
+  upload?: typeof uploadDocuments;
+  statusPollMs?: number;
+}) {
   const toast = useToast();
   const inputRef = useRef<HTMLInputElement>(null);
   const [files, setFiles] = useState<File[]>([]);
@@ -49,7 +57,11 @@ export function UploadView({ upload = uploadDocuments }: { upload?: typeof uploa
   const [notice, setNotice] = useState("");
   const [results, setResults] = useState<UploadItem[]>([]);
   const [states, setStates] = useState<Record<string, string>>({});
+  const [cancelled, setCancelled] = useState(false);
   const sendingRef = useRef(false);
+  const abortRef = useRef<AbortController | null>(null);
+  // Leaving the page while a request is still sending stops it instead of uploading in the background.
+  useEffect(() => () => abortRef.current?.abort(), []);
 
   const onStatus = useCallback((id: string, st: string) => {
     setStates((prev) => (prev[id] === st ? prev : { ...prev, [id]: st }));
@@ -70,6 +82,7 @@ export function UploadView({ upload = uploadDocuments }: { upload?: typeof uploa
     const skipped = incoming.length - fresh.length;
     setNotice(skipped ? `${skipped} file${skipped === 1 ? " was" : "s were"} already selected and skipped.` : "");
     setError(undefined);
+    setCancelled(false);
     setFiles((prev) => [...prev, ...fresh]);
   }
 
@@ -83,14 +96,22 @@ export function UploadView({ upload = uploadDocuments }: { upload?: typeof uploa
     sendingRef.current = true;
     setSending(true);
     setError(undefined);
+    setCancelled(false);
     setProgress(0);
+    const ctrl = new AbortController();
+    abortRef.current = ctrl;
     try {
-      const res = await upload(sendable, setProgress);
+      const res = await upload(sendable, setProgress, ctrl.signal);
       setResults((prev) => [...res.items, ...prev]);
       setFiles((prev) => prev.filter((f) => check(f).state === "invalid"));
       if (res.accepted) toast.show("success", `${res.accepted} document${res.accepted === 1 ? "" : "s"} uploaded`, "Processing has started.");
       if (res.rejected) toast.show("warning", `${res.rejected} file${res.rejected === 1 ? "" : "s"} rejected`, "See the reasons below.");
     } catch (e) {
+      if (e instanceof DOMException && e.name === "AbortError") {
+        // Cancelled by the user (or by leaving the page): keep the selection so it can be sent again.
+        setCancelled(true);
+        return;
+      }
       const err = e instanceof ApiError ? e : new ApiError(0, "UNKNOWN", "Upload failed");
       // UPLOAD_REJECTED carries one entry per file with its reason; nothing else was stored.
       if (err.code === "UPLOAD_REJECTED") {
@@ -111,6 +132,7 @@ export function UploadView({ upload = uploadDocuments }: { upload?: typeof uploa
         toast.show("error", "Upload failed", err.message);
       }
     } finally {
+      if (abortRef.current === ctrl) abortRef.current = null;
       sendingRef.current = false;
       setSending(false);
     }
@@ -265,10 +287,25 @@ export function UploadView({ upload = uploadDocuments }: { upload?: typeof uploa
                 {error ? "Retry upload" : `Upload ${sendable.length} file${sendable.length === 1 ? "" : "s"}`}
               </Button>
               {sending && (
-                <div className="flex w-56 items-center gap-2">
-                  <Progress value={progress * 100} label="Upload progress" />
-                  <span className="w-9 text-right text-xs tabular-nums">{Math.round(progress * 100)}%</span>
-                </div>
+                <>
+                  <div className="flex w-56 items-center gap-2">
+                    <Progress value={progress * 100} label="Upload progress" />
+                    <span className="w-9 text-right text-xs tabular-nums">{Math.round(progress * 100)}%</span>
+                  </div>
+                  {/* Once every byte is sent the server is already storing the files; cancelling then could
+                      leave documents the page never hears about, so the button goes away. */}
+                  {progress < 1 && (
+                    <Button size="sm" variant="ghost" onClick={() => abortRef.current?.abort()}>
+                      <X aria-hidden="true" /> Cancel upload
+                    </Button>
+                  )}
+                </>
+              )}
+              {cancelled && !sending && (
+                <p role="status" className="flex items-center gap-1.5 text-xs text-secondary-foreground">
+                  <Ban className="size-3.5" aria-hidden="true" /> Upload cancelled. The files are still selected; upload them
+                  again when ready.
+                </p>
               )}
               {invalidCount > 0 && !sending && (
                 <span className="text-xs text-muted-foreground">
@@ -295,7 +332,12 @@ export function UploadView({ upload = uploadDocuments }: { upload?: typeof uploa
               </thead>
               <tbody>
                 {results.map((r, i) => (
-                  <ResultRow key={r.document_id ?? `rejected-${i}-${r.filename}`} item={r} onStatus={onStatus} />
+                  <ResultRow
+                    key={r.document_id ?? `rejected-${i}-${r.filename}`}
+                    item={r}
+                    onStatus={onStatus}
+                    pollMs={statusPollMs}
+                  />
                 ))}
               </tbody>
             </Table>
@@ -306,11 +348,22 @@ export function UploadView({ upload = uploadDocuments }: { upload?: typeof uploa
   );
 }
 
-function ResultRow({ item, onStatus }: { item: UploadItem; onStatus: (id: string, status: string) => void }) {
-  const status = useApi<DocumentStatusOut>(item.accepted ? `/api/v1/documents/${item.document_id}/status` : null, {
-    pollMs: 1500,
-    keepPolling: (s) => ACTIVE.has(s.status),
-  });
+function ResultRow({
+  item,
+  onStatus,
+  pollMs,
+}: {
+  item: UploadItem;
+  onStatus: (id: string, status: string) => void;
+  pollMs: number;
+}) {
+  const status = useApi<DocumentStatusOut>(
+    item.accepted && item.document_id ? `/api/v1/documents/${encodeURIComponent(item.document_id)}/status` : null,
+    {
+      pollMs,
+      keepPolling: (s) => ACTIVE.has(s.status),
+    },
+  );
   const current = status.data?.status;
   useEffect(() => {
     if (item.document_id && current) onStatus(item.document_id, current);
@@ -355,6 +408,19 @@ function ResultRow({ item, onStatus }: { item: UploadItem; onStatus: (id: string
           {s && ACTIVE.has(s.status) && s.stage && <span className="text-xs text-muted-foreground">{formatStage(s.stage)}</span>}
         </div>
         {s?.job?.error_message && <p className="mt-0.5 text-xs text-error-foreground">{s.job.error_message}</p>}
+        {status.error && (
+          <p role="alert" className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-error-foreground">
+            <AlertTriangle className="size-3.5 shrink-0" aria-hidden="true" />
+            <span>Status check failed: {status.error.message}</span>
+            <button
+              type="button"
+              onClick={status.reload}
+              className="cursor-pointer font-medium underline underline-offset-2 hover:text-foreground"
+            >
+              Check again
+            </button>
+          </p>
+        )}
       </Td>
       <Td>
         {st === "queued" ? (

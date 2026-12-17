@@ -6,6 +6,7 @@ import {
   Eye,
   EyeOff,
   FileText,
+  FileX,
   FilterX,
   ListChecks,
   Plus,
@@ -66,7 +67,7 @@ import {
   type LineField,
 } from "@/lib/correction";
 import { formatAmount, formatDateTime, sourceRef } from "@/lib/format";
-import { cn } from "@/lib/utils";
+import { cn, isUuid } from "@/lib/utils";
 
 const PAGE_SIZE = 20;
 
@@ -90,6 +91,8 @@ const LINE_LABELS: Record<LineField, string> = {
 export function ReviewView() {
   const [params, setParams] = useUrlParams();
   const selected = params.get("invoice");
+  // Bumped after each save so the queue on the left shows the new review state.
+  const [listVersion, setListVersion] = useState(0);
   return (
     <div className="mx-auto max-w-[1800px]">
       <PageHeader
@@ -97,10 +100,14 @@ export function ReviewView() {
         description="Check invoices the validation rules flagged, correct extracted values and save. Saving re-runs every rule on the server."
       />
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-[26rem_minmax(0,1fr)]">
-        <ReviewQueue selected={selected} onSelect={(id) => setParams({ invoice: id })} />
+        <ReviewQueue selected={selected} onSelect={(id) => setParams({ invoice: id })} refreshKey={listVersion} />
         <div className="min-w-0">
-          {selected ? (
-            <InvoiceEditor key={selected} invoiceId={selected} />
+          {selected && !isUuid(selected) ? (
+            <EmptyState icon={FileX} title="Invoice not found">
+              This link does not point to a valid invoice. Choose one from the list.
+            </EmptyState>
+          ) : selected ? (
+            <InvoiceEditor key={selected} invoiceId={selected} onSaved={() => setListVersion((v) => v + 1)} />
           ) : (
             <EmptyState icon={ListChecks} title="Select an invoice to review">
               Choose an invoice from the list to see its validation findings and correct its fields.
@@ -112,7 +119,16 @@ export function ReviewView() {
   );
 }
 
-function ReviewQueue({ selected, onSelect }: { selected: string | null; onSelect: (id: string) => void }) {
+function ReviewQueue({
+  selected,
+  onSelect,
+  refreshKey,
+}: {
+  selected: string | null;
+  onSelect: (id: string) => void;
+  /** Changes when an invoice was saved elsewhere on the page; the list reloads. */
+  refreshKey: number;
+}) {
   const [params, setParams] = useUrlParams();
   const scope = params.get("scope") ?? "review";
   const page = pageParam(params);
@@ -120,11 +136,18 @@ function ReviewQueue({ selected, onSelect }: { selected: string | null; onSelect
   const urlSupplier = params.get("supplier") ?? "";
   const [number, setNumber] = useState(urlNumber);
   const [supplier, setSupplier] = useState(urlSupplier);
-  const dNumber = useDebounced(number.trim());
-  const dSupplier = useDebounced(supplier.trim());
+  const typedNumber = number.trim();
+  const typedSupplier = supplier.trim();
+  const dNumber = useDebounced(typedNumber);
+  const dSupplier = useDebounced(typedSupplier);
+  // Only write once the debounce has caught up with the inputs, so clearing or resetting a box does
+  // not push the stale debounced value back into the URL.
+  const settled = dNumber === typedNumber && dSupplier === typedSupplier;
   useEffect(() => {
-    if (dNumber !== urlNumber || dSupplier !== urlSupplier) setParams({ number: dNumber, supplier: dSupplier, page: null });
-  }, [dNumber, dSupplier, urlNumber, urlSupplier, setParams]);
+    if (settled && (dNumber !== urlNumber || dSupplier !== urlSupplier)) {
+      setParams({ number: dNumber, supplier: dSupplier, page: null });
+    }
+  }, [settled, dNumber, dSupplier, urlNumber, urlSupplier, setParams]);
   const filtered = scope !== "review" || Boolean(urlNumber || urlSupplier);
 
   const list = useApi<Page<InvoiceSearchItem>>(
@@ -136,6 +159,10 @@ function ReviewQueue({ selected, onSelect }: { selected: string | null; onSelect
       page_size: PAGE_SIZE,
     })}`,
   );
+  const reloadList = list.reload;
+  useEffect(() => {
+    if (refreshKey > 0) reloadList();
+  }, [refreshKey, reloadList]);
 
   return (
     <Section
@@ -240,10 +267,11 @@ function ReviewQueue({ selected, onSelect }: { selected: string | null; onSelect
 }
 
 /** Loads one invoice and its correction history; the form below is re-created for each version. */
-export function InvoiceEditor({ invoiceId }: { invoiceId: string }) {
+export function InvoiceEditor({ invoiceId, onSaved }: { invoiceId: string; onSaved?: (inv: InvoiceOut) => void }) {
   const toast = useToast();
-  const fetched = useApi<InvoiceOut>(`/api/v1/invoices/${invoiceId}`);
-  const corrections = useApi<Page<CorrectionOut>>(`/api/v1/invoices/${invoiceId}/corrections?page_size=50`);
+  const base = `/api/v1/invoices/${encodeURIComponent(invoiceId)}`;
+  const fetched = useApi<InvoiceOut>(base);
+  const corrections = useApi<Page<CorrectionOut>>(`${base}/corrections?page_size=50`);
   const [saved, setSaved] = useState<InvoiceOut>();
   const [notice, setNotice] = useState("");
   const invoice = saved ?? fetched.data;
@@ -276,6 +304,7 @@ export function InvoiceEditor({ invoiceId }: { invoiceId: string }) {
           setNotice(msg);
           toast.show(inv.requires_review ? "warning" : "success", "Changes saved", msg);
           corrections.reload();
+          onSaved?.(inv);
         }}
         onReloadLatest={() => {
           setSaved(undefined);

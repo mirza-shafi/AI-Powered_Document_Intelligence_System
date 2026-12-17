@@ -471,6 +471,18 @@ Index: [ADR-001](#adr-001-python-fastapi-backend) · [002](#adr-002-groq-free-ti
 - **Trade-off.** A genuine job longer than 5 h fails instead of finishing; the limit is configurable.
 - **Verification.** Unit tests for the render DPI, the oversized page and the upscale cap; e2e test that a timeout exception fails the job once with `PROCESSING_TIMEOUT`. The Celery limit itself was checked only by reading the loaded configuration (18000 / 18600 / 100 / 2500000); no task was run into the real limit.
 
+## ADR-063 Request state belongs to its path; polling backs off and pauses
+
+- **Context.** Audit findings FE-1 to FE-7 and FE-9 to FE-12. `useApi` showed the previous path's data after a path change, polled forever after 404s, and kept polling in background tabs. URL ids went into API paths unchecked; uploads could not be cancelled; the review list was stale after a save; upload status errors were never shown.
+- **Choice.**
+  - `useApi` keeps data and errors with the path that produced them; a new path shows its loading state, not old rows.
+  - Polling stops on 4xx (except 408 and 429), backs off exponentially on other errors (up to 60 s), and skips polls while the tab is hidden, loading at once when it is visible again. Notifications poll every 60 s, upload rows every 3 s.
+  - Ids from the URL are checked as UUIDs and encoded; a malformed id shows a not-found state.
+  - Uploads can be cancelled until every byte is sent, are aborted when the page is left, and time out after 15 minutes.
+  - Verification run detail polls while the run is queued or processing. Error toasts stay until dismissed. Row clicks ignore modified clicks and text selection. Unused exports removed.
+- **Not done.** FE-8 (download is buffered in memory) is unchanged. Errors announced twice (toast and alert) and the colour-contrast notes are not addressed.
+- **Verification.** Verified: lint, typecheck, API type check, 20 of 20 unit tests (new: status 404 shown and polling stopped, upload cancel, abort on leaving, stale search results hidden, `onSaved` called), production build. Browser check: see `test_results.md`.
+
 ## Assumptions
 
 Agreed in the Phase 1 review.

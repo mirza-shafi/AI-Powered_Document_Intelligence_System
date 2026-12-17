@@ -55,7 +55,7 @@ describe("upload flow", () => {
     });
 
     const user = userEvent.setup();
-    render(<UploadView upload={upload} />);
+    render(<UploadView upload={upload} statusPollMs={200} />);
 
     await user.upload(screen.getByLabelText("Choose files to upload"), [pdf()]);
     expect(screen.getByText("invoice-a.pdf")).toBeInTheDocument();
@@ -78,6 +78,81 @@ describe("upload flow", () => {
     await waitFor(() =>
       expect(screen.getByRole("status")).toHaveTextContent("All 1 uploaded documents finished processing"),
     );
+  });
+
+  it("shows a status-check failure on the row and stops polling after a 4xx", async () => {
+    const fetchFn = vi.fn(
+      async () =>
+        new Response(JSON.stringify({ error: { code: "NOT_FOUND", message: "Document not found" } }), {
+          status: 404,
+          headers: { "Content-Type": "application/json" },
+        }),
+    );
+    vi.stubGlobal("fetch", fetchFn);
+    const upload = vi.fn(
+      async (files: File[]): Promise<UploadResponse> =>
+        ({
+          accepted: files.length,
+          rejected: 0,
+          items: files.map((f) => ({
+            filename: f.name,
+            accepted: true,
+            document_id: DOC_ID,
+            job_id: "job-1",
+            status: "queued",
+            duplicate_of_document_id: null,
+            error: null,
+          })),
+        }) as UploadResponse,
+    );
+    const user = userEvent.setup();
+    render(<UploadView upload={upload} statusPollMs={50} />);
+    await user.upload(screen.getByLabelText("Choose files to upload"), [pdf()]);
+    await user.click(screen.getByRole("button", { name: /Upload 1 file/ }));
+
+    // Text, not only colour: the message names the failure.
+    expect(await screen.findByText("Status check failed: Document not found")).toBeInTheDocument();
+    // A 404 will not fix itself, so the row stops asking.
+    await new Promise((r) => setTimeout(r, 300));
+    expect(fetchFn).toHaveBeenCalledTimes(1);
+  });
+
+  it("cancels an upload in flight and keeps the selection", async () => {
+    stubFetch([]);
+    let seen: AbortSignal | undefined;
+    const upload = vi.fn(
+      (_files: File[], _onProgress?: (f: number) => void, signal?: AbortSignal) =>
+        new Promise<UploadResponse>((_resolve, reject) => {
+          seen = signal;
+          signal?.addEventListener("abort", () => reject(new DOMException("Upload cancelled", "AbortError")));
+        }),
+    );
+    const user = userEvent.setup();
+    render(<UploadView upload={upload} />);
+    await user.upload(screen.getByLabelText("Choose files to upload"), [pdf()]);
+    await user.click(screen.getByRole("button", { name: "Upload 1 file" }));
+
+    await user.click(screen.getByRole("button", { name: "Cancel upload" }));
+
+    expect(seen?.aborted).toBe(true);
+    expect(await screen.findByText(/Upload cancelled/)).toBeInTheDocument();
+    expect(screen.getByText("invoice-a.pdf")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Upload 1 file" })).toBeEnabled();
+  });
+
+  it("aborts an upload still sending when the page is left", async () => {
+    stubFetch([]);
+    let seen: AbortSignal | undefined;
+    const upload = vi.fn((_files: File[], _onProgress?: (f: number) => void, signal?: AbortSignal) => {
+      seen = signal;
+      return new Promise<UploadResponse>(() => {});
+    });
+    const user = userEvent.setup();
+    const { unmount } = render(<UploadView upload={upload} />);
+    await user.upload(screen.getByLabelText("Choose files to upload"), [pdf()]);
+    await user.click(screen.getByRole("button", { name: "Upload 1 file" }));
+    unmount();
+    expect(seen?.aborted).toBe(true);
   });
 
   it("shows a busy Uploading… button and blocks a second submit until the server answers", async () => {

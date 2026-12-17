@@ -1,8 +1,8 @@
 "use client";
 
-import { ArrowLeftRight, Check, ChevronDown, ChevronRight, GitCompare, Play, RefreshCw, RotateCcw, X } from "lucide-react";
+import { ArrowLeftRight, Check, ChevronDown, ChevronRight, FileX, GitCompare, Play, RefreshCw, RotateCcw, X } from "lucide-react";
 import Link from "next/link";
-import { Fragment, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 
 import { Badge, OUTCOME_LABELS, OutcomeBadge } from "@/components/ui/badges";
 import { Button } from "@/components/ui/button";
@@ -35,7 +35,7 @@ import {
   type VerificationRun,
 } from "@/lib/api/client";
 import { formatAmount, formatDateTime, humanize, sourceRef } from "@/lib/format";
-import { cn } from "@/lib/utils";
+import { cn, isUuid } from "@/lib/utils";
 
 const RESULTS_PAGE_SIZE = 50;
 const RUNS_PAGE_SIZE = 20;
@@ -72,7 +72,14 @@ export function VerificationView() {
         onCreated={(id) => setParams({ run: id, left: null, page: null, outcome: null, review: null })}
         onReset={() => setParams({ run: null, left: null, page: null, outcome: null, review: null })}
       />
-      {runId && <RunDetail key={runId} runId={runId} />}
+      {runId &&
+        (isUuid(runId) ? (
+          <RunDetail key={runId} runId={runId} />
+        ) : (
+          <EmptyState icon={FileX} title="Verification run not found">
+            This link does not point to a valid verification run. Choose one from the list below.
+          </EmptyState>
+        ))}
       <RunsList selected={runId} onSelect={(id) => setParams({ run: id, page: null, outcome: null, review: null })} />
     </div>
   );
@@ -246,7 +253,7 @@ function DocOptions({ docs }: { docs: DocumentSummary[] }) {
 
 function RunsList({ selected, onSelect }: { selected: string | null; onSelect: (id: string) => void }) {
   const [params, setParams] = useUrlParams();
-  const page = Number(params.get("runs_page") ?? "1") || 1;
+  const page = pageParam(params, "runs_page");
   const runs = useApi<Page<VerificationRun>>(`/api/v1/verifications${qs({ page, page_size: RUNS_PAGE_SIZE })}`);
   return (
     <Section
@@ -353,17 +360,29 @@ function RunDetail({ runId }: { runId: string }) {
   const reviewOnly = params.get("review") === "1";
   const page = pageParam(params);
   const [open, setOpen] = useState<Set<number>>(new Set());
-  const run = useApi<VerificationRun>(`/api/v1/verifications/${runId}`);
+  const base = `/api/v1/verifications/${encodeURIComponent(runId)}`;
+  // Poll while the run is still being computed; the results list is reloaded when it finishes.
+  const run = useApi<VerificationRun>(base, {
+    pollMs: 3000,
+    keepPolling: (r) => r.status === "queued" || r.status === "processing",
+  });
   const results = useApi<Page<VerificationResult>>(
-    `/api/v1/verifications/${runId}/results${qs({
+    `${base}/results${qs({
       outcome,
       requires_review: reviewOnly ? true : undefined,
       page,
       page_size: RESULTS_PAGE_SIZE,
     })}`,
   );
+  const runStatus = run.data?.status;
+  const prevStatus = useRef(runStatus);
+  const reloadResults = results.reload;
+  useEffect(() => {
+    if (prevStatus.current && runStatus && prevStatus.current !== runStatus) reloadResults();
+    prevStatus.current = runStatus;
+  }, [runStatus, reloadResults]);
 
-  if (run.error) return <ErrorState error={run.error} onRetry={run.reload} />;
+  if (run.error && !run.data) return <ErrorState error={run.error} onRetry={run.reload} />;
   if (!run.data) return <Loading label="Loading verification run" />;
   const r = run.data;
   const s = summaryOf(r);

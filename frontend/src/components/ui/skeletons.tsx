@@ -1,5 +1,3 @@
-import { Loader2 } from "lucide-react";
-
 import { Skeleton, TableSkeleton } from "@/components/ui/data";
 import { cn } from "@/lib/utils";
 
@@ -19,16 +17,6 @@ export const DASHBOARD_GRID = {
   jobs: "@min-[64rem]:col-span-3",
   findings: "@min-[64rem]:col-span-2",
 };
-
-/** Small brand spinner for inline waits. */
-export function LoadingSpinner({ label, className }: { label?: string; className?: string }) {
-  return (
-    <span role={label ? "status" : undefined} className={cn("inline-flex items-center gap-2 text-sm text-muted-foreground", className)}>
-      <Loader2 className="size-4 text-button-primary motion-safe:animate-spin" aria-hidden="true" />
-      {label && <span>{label}…</span>}
-    </span>
-  );
-}
 
 function Status({ label }: { label: string }) {
   return <span className="sr-only">{label}…</span>;

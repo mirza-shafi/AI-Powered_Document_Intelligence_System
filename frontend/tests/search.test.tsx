@@ -141,6 +141,38 @@ describe("search flow", () => {
     );
   });
 
+  it("does not show the previous query's results while a new query is loading", async () => {
+    nav.params = new URLSearchParams("q=freight");
+    const hit = {
+      document_id: DOC,
+      document_name: "northwind.pdf",
+      file_type: "pdf",
+      page_number: 1,
+      sheet_name: null,
+      rank: 0.5,
+      snippet: [{ text: "freight", highlight: true }],
+    };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((input: RequestInfo | URL) => {
+        if (String(input).includes("q=freight")) {
+          const body = { items: [hit], total: 1, page: 1, page_size: 20 };
+          return Promise.resolve(new Response(JSON.stringify(body), { status: 200 }));
+        }
+        return new Promise<Response>(() => {}); // the new query never answers during this test
+      }),
+    );
+    const { rerender } = render(<SearchView />);
+    expect(await screen.findByRole("link", { name: "northwind.pdf" })).toBeInTheDocument();
+
+    nav.params = new URLSearchParams("q=invoice+rail");
+    rerender(<SearchView />);
+
+    expect(screen.queryByRole("link", { name: "northwind.pdf" })).not.toBeInTheDocument();
+    expect(screen.queryByText("No matches")).not.toBeInTheDocument();
+    expect(screen.getByText("Searching pages…")).toBeInTheDocument();
+  });
+
   it("clears the keyword query from the URL with the clear button", async () => {
     nav.params = new URLSearchParams("q=freight");
     stubFetch([{ match: /\/api\/v1\/search\/text/, body: { items: [], total: 0, page: 1, page_size: 20 } }]);
