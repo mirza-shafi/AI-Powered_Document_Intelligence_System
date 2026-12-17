@@ -85,9 +85,9 @@ class PgVectorStore(VectorStore):
         k = int(k)
         # Integers only, so the f-string cannot inject SQL. SET LOCAL lasts until the transaction ends.
         session.execute(text(f"SET LOCAL hnsw.ef_search = {max(40, 2 * k)}"))
-        if document_ids:
-            # With a filter, HNSW may return fewer than k rows; pgvector 0.8 keeps scanning instead.
-            session.execute(text("SET LOCAL hnsw.iterative_scan = relaxed_order"))
+        # Every query filters (model_name, and optionally documents). Without iterative scan, HNSW returns
+        # ef_search candidates and the filter can leave fewer than k; pgvector 0.8 keeps scanning instead.
+        session.execute(text("SET LOCAL hnsw.iterative_scan = relaxed_order"))
         dist = DocumentEmbedding.embedding.cosine_distance(vector.tolist()).label("distance")
         stmt = (
             select(

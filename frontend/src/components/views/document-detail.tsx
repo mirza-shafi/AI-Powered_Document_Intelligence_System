@@ -74,7 +74,14 @@ export function DocumentDetailView() {
     pollMs: 2000,
     keepPolling: (d) => ACTIVE_STATUSES.has(d.status),
   });
-  const invoices = useApi<InvoiceOut[]>(base && `${base}/invoices`);
+  const invoicePage = pageParam(params, "ipage");
+  const invoiceList = useApi<Page<InvoiceOut>>(
+    base && `${base}/invoices?page=${invoicePage}&page_size=${INVOICE_PAGE_SIZE}`,
+  );
+  const invoices: InvoicesState = {
+    ...invoiceList,
+    onPage: (p) => setParams({ ipage: p === 1 ? null : String(p) }),
+  };
   const actions = useDocumentActions(doc.reload);
   useBreadcrumbLabel(doc.data?.original_filename);
   useDocumentTitle(doc.data?.original_filename);
@@ -275,7 +282,10 @@ function Summary({ label, value, warn }: { label: string; value: React.ReactNode
   );
 }
 
-type InvoicesState = ReturnType<typeof useApi<InvoiceOut[]>>;
+/** Invoices are paginated by the API; a long document shows them in pages of this size. */
+const INVOICE_PAGE_SIZE = 50;
+
+type InvoicesState = ReturnType<typeof useApi<Page<InvoiceOut>>> & { onPage: (page: number) => void };
 
 function InvoiceStates({ state, children }: { state: InvoicesState; children: (inv: InvoiceOut[]) => React.ReactNode }) {
   if (state.error) return <ErrorState error={state.error} onRetry={state.reload} />;
@@ -287,14 +297,23 @@ function InvoiceStates({ state, children }: { state: InvoicesState; children: (i
       </div>
     );
   }
-  if (state.data.length === 0) {
+  if (state.data.items.length === 0) {
     return (
       <EmptyState icon={FileSearch} title="No invoices extracted">
         Nothing was extracted from this document yet. If processing failed, retry it from the header.
       </EmptyState>
     );
   }
-  return <>{children(state.data)}</>;
+  return (
+    <>
+      {children(state.data.items)}
+      {state.data.total > state.data.page_size && (
+        <div className="mt-3">
+          <Pagination page={state.data.page} pageSize={state.data.page_size} total={state.data.total} onPage={state.onPage} />
+        </div>
+      )}
+    </>
+  );
 }
 
 /** A page/sheet reference that moves the viewer to that page. */

@@ -80,7 +80,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Extracted invoices with line items and validation results */
+        /** Extracted invoices with line items and validation results (paginated, in document order) */
         get: operations["get_invoices_api_v1_documents__document_id__invoices_get"];
         put?: never;
         post?: never;
@@ -1088,6 +1088,17 @@ export interface components {
             /** Total */
             total: number;
         };
+        /** Page[InvoiceOut] */
+        Page_InvoiceOut_: {
+            /** Items */
+            items: components["schemas"]["InvoiceOut"][];
+            /** Page */
+            page: number;
+            /** Page Size */
+            page_size: number;
+            /** Total */
+            total: number;
+        };
         /** Page[InvoiceSearchItem] */
         Page_InvoiceSearchItem_: {
             /** Items */
@@ -1690,7 +1701,10 @@ export interface operations {
     };
     get_invoices_api_v1_documents__document_id__invoices_get: {
         parameters: {
-            query?: never;
+            query?: {
+                page?: number;
+                page_size?: number;
+            };
             header?: never;
             path: {
                 document_id: string;
@@ -1705,7 +1719,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["InvoiceOut"][];
+                    "application/json": components["schemas"]["Page_InvoiceOut_"];
                 };
             };
             /** @description Document not found */

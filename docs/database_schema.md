@@ -235,7 +235,7 @@ One uploaded file.
 | page_count | INT | CHECK ≥ 0 |
 | error_code, error_message | VARCHAR(64), TEXT | Document-level failure (corrupt, password-protected, unsupported) |
 
-Indexes: `(status, created_at)` for the list and queue pages; `sha256`; `lower(original_filename)` for name filters.
+Indexes: `(status, created_at)` for the list and queue pages; `sha256`; `lower(original_filename)`; trigram GIN on `original_filename` for "contains" name filters (migration `0004`).
 Lifecycle: status moves as in `architecture.md`. A re-upload of identical bytes creates a new row instead of being rejected, so each upload keeps its own history.
 
 ### document_pages
@@ -279,7 +279,7 @@ One invoice found in a document. A document can hold many invoices, and an invoi
 | requires_review | BOOLEAN NN default false | |
 | version | INT NN default 1 | CHECK ≥ 1; optimistic lock for corrections |
 
-Indexes: `document_id`; `invoice_number_normalized`; `supplier_name_normalized`; `lower(customer_name)`; `invoice_date`; `currency`; `duplicate_key`; partial index on `requires_review WHERE requires_review` (the review queue is small, so the index stays small).
+Indexes: `document_id`; `invoice_number_normalized`; `supplier_name_normalized`; `lower(customer_name)`; trigram GIN on `invoice_number_normalized`, `supplier_name_normalized` and `customer_name` (migration `0004`); `invoice_date`; `currency`; `duplicate_key`; partial index on `requires_review WHERE requires_review` (the review queue is small, so the index stays small).
 Not unique on `duplicate_key`: duplicates must be stored so they can be flagged, not rejected.
 
 ### invoice_line_items *(mutable)*
@@ -427,7 +427,7 @@ No extra entities beyond the 11 required tables. Two additions are columns, not 
 
 - **GIN on a generated `tsvector`.** The vector is computed once on write, so queries don't recompute it. The `simple` configuration skips stemming and stop words, which keeps invoice numbers and names intact (`INV-001` matches `inv-001`). The cost: English word variants ("invoiced" vs "invoice") don't match; semantic search covers that case.
 - **HNSW vs IVFFlat.** HNSW was chosen: good recall without a training step, and it can be built on an empty table and grows with inserts. IVFFlat needs representative data before building lists and degrades as data drifts. HNSW costs more memory and slower inserts, which is acceptable at 10^3 to 10^5 chunks. `m = 16, ef_construction = 64` are pgvector's defaults; `hnsw.ef_search` can be raised per query for recall.
-- **Expression indexes** on `lower(original_filename)` and `lower(customer_name)` support case-insensitive equality and prefix filters. Substring search (`%term%`) would need `pg_trgm`; it is not added until a filter needs it.
+- **Expression indexes** on `lower(original_filename)` and `lower(customer_name)` support case-insensitive equality and prefix filters. The list filters search for substrings (`ILIKE '%term%'`), which only the `pg_trgm` GIN indexes from migration `0004` can serve.
 - **Partial indexes** keep the review queue and the active-job uniqueness index small.
 
 ## Migrations

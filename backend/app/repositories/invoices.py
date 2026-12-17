@@ -120,12 +120,18 @@ def replace_invoices(
     return saved
 
 
-def list_document_invoices(session: Session, document_id: uuid.UUID) -> list[Invoice]:
-    return list(
-        session.scalars(
-            select(Invoice).where(Invoice.document_id == document_id).order_by(Invoice.sequence_in_document)
-        )
+def list_document_invoices(
+    session: Session, document_id: uuid.UUID, offset: int, limit: int
+) -> tuple[list[Invoice], int]:
+    total = session.scalar(select(func.count(Invoice.id)).where(Invoice.document_id == document_id)) or 0
+    rows = session.scalars(
+        select(Invoice)
+        .where(Invoice.document_id == document_id)
+        .order_by(Invoice.sequence_in_document)
+        .offset(offset)
+        .limit(limit)
     )
+    return list(rows), total
 
 
 def line_items_for(session: Session, invoice_ids: list[uuid.UUID]) -> dict[uuid.UUID, list[InvoiceLineItem]]:

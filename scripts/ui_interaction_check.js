@@ -327,7 +327,7 @@ const api = async (p, init) => (await fetch(API + p, init)).json();
 
   // ---------- Review ----------
   await check("Review: select invoice, edit + cancel, save a correction and see server revalidation", async () => {
-    const invs = await api(`/api/v1/documents/${batch().id}/invoices`);
+    const invs = (await api(`/api/v1/documents/${batch().id}/invoices?page_size=100`)).items;
     assert(invs.length > 0, "no invoices extracted from april_batch.pdf");
     const inv = invs[0];
     await page.goto(`${BASE}/review?scope=all&invoice=${inv.id}`, { waitUntil: "networkidle" });

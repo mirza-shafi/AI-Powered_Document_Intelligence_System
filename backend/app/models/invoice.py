@@ -44,6 +44,25 @@ class Invoice(TimestampMixin, Base):
         Index("ix_invoices_customer_name_lower", text("lower(customer_name)")),
         Index("ix_invoices_invoice_date", "invoice_date"),
         Index("ix_invoices_currency", "currency"),
+        # Trigram indexes serve the "contains" filters (ILIKE '%x%'), which B-trees cannot (migration 0004).
+        Index(
+            "ix_invoices_invoice_number_normalized_trgm",
+            "invoice_number_normalized",
+            postgresql_using="gin",
+            postgresql_ops={"invoice_number_normalized": "gin_trgm_ops"},
+        ),
+        Index(
+            "ix_invoices_supplier_name_normalized_trgm",
+            "supplier_name_normalized",
+            postgresql_using="gin",
+            postgresql_ops={"supplier_name_normalized": "gin_trgm_ops"},
+        ),
+        Index(
+            "ix_invoices_customer_name_trgm",
+            "customer_name",
+            postgresql_using="gin",
+            postgresql_ops={"customer_name": "gin_trgm_ops"},
+        ),
         Index("ix_invoices_duplicate_key", "duplicate_key"),
         Index("ix_invoices_requires_review", "requires_review", postgresql_where=text("requires_review")),
     )

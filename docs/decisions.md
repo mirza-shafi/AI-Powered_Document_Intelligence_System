@@ -502,6 +502,13 @@ Index: [ADR-001](#adr-001-python-fastapi-backend) · [002](#adr-002-groq-free-ti
   - Production `assert`s in the pipeline and extractor are replaced by explicit failures; a printed spreadsheet value that cannot be read is marked uncertain instead of becoming empty.
 - **Verification.** Unit tests (reason scoping, delimiter variants, LLM-decided split, cache key) and e2e tests (unrelated correction keeps the flag until confirmed; correcting the original clears the copy's duplicate flag); frontend test for the confirm checkbox.
 
+## ADR-066 Paginated invoices, trigram indexes, iterative HNSW scan
+
+- **Context.** Audit findings API-6, API-7 and API-8. `GET /documents/{id}/invoices` returned every invoice of a document in one response. The "contains" filters (`ILIKE '%x%'`) could not use the B-tree indexes. Semantic search enabled pgvector's iterative scan only when filtering by document, though every query filters by model.
+- **Choice.** The invoices endpoint returns the standard `Page` (default 25, at most `API_MAX_PAGE_SIZE`); Document Details shows 50 per page with the usual pager, and the evaluation and browser-check scripts read all pages. Migration `0004` adds `pg_trgm` and GIN trigram indexes on invoice number, supplier, customer and document name. Iterative scan is always on.
+- **Trade-off.** API change for clients of the invoices endpoint (only this repo's frontend and scripts). Trigram indexes add write cost on insert.
+- **Verification.** e2e tests: pagination of the invoices endpoint; EXPLAIN of the statement `PgVectorStore.search` actually sends, on 10,000 embeddings, uses `ix_document_embeddings_embedding_hnsw`; with sequential scans disabled the contains filters use the trigram indexes (proves they can serve the query, not that the planner prefers them on small tables). Migration cycle test passes with `0004`.
+
 ## Assumptions
 
 Agreed in the Phase 1 review.

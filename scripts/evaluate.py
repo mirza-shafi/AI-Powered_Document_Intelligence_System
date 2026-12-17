@@ -250,7 +250,7 @@ def score(client: httpx.Client, base: str, truth: dict, uploaded: dict[str, dict
             )
         else:
             row["outcome_as_expected"] = detail["status"] in ("completed", "requires_review")
-        preds = client.get(f"{base}/documents/{doc_id}/invoices").json() if detail["status"] != "failed" else []
+        preds = get_all(client, f"{base}/documents/{doc_id}/invoices") if detail["status"] != "failed" else []
         pairs, extra = pair_invoices(d["invoices"], preds)
         row.update(
             invoices_expected=len(d["invoices"]),

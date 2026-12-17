@@ -74,7 +74,7 @@ Stages: `queued`, `starting`, `extract_text` (5–60%, per page for PDFs), `extr
 Page metadata plus the extracted `text`. 404 if the page does not exist.
 
 ### `GET /api/v1/documents/{id}/invoices`: invoices
-All invoices of the document, in document order, with `line_items`, `validation_errors`, `review_reasons`, `requires_review` and `version` (for corrections).
+Paginated (`page`, `page_size`), in document order. Each invoice has `line_items`, `validation_errors`, `review_reasons` (as flagged at extraction), `requires_review` and `version` (for corrections).
 
 ### `GET /api/v1/documents/{id}/validation-errors`: validation results
 Paginated. Filter `severity` (error, warning, info). Each row: `rule_code`, `severity`, `field`, `expected`, `actual`, `message`, `invoice_id`, `line_item_id`.

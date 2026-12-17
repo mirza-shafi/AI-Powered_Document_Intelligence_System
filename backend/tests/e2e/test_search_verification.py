@@ -298,3 +298,67 @@ def test_reprocess_after_verification_keeps_results(api, processed):
     unmatched = next(x for x in results if x["outcome"] == "unmatched_right")
     assert unmatched["right_invoice_id"] is None  # the invoice row was replaced
     assert unmatched["right_ref"]["invoice_number"] == "INV-9199"  # the frozen reference is kept
+
+
+def test_semantic_query_uses_the_hnsw_index(migrated_session):
+    """EXPLAIN the statement PgVectorStore.search really sends, on 10,000 embeddings."""
+    import numpy as np
+    from sqlalchemy import event, text
+
+    from app.services.search.vector_store import PgVectorStore
+
+    s = migrated_session
+    doc = uuid.uuid4()
+    s.execute(
+        text(
+            "INSERT INTO documents"
+            " (id, original_filename, stored_path, file_type, mime_type, size_bytes, sha256, status) VALUES"
+            " (:id, 'synthetic.pdf', 'x/synthetic.pdf', 'pdf', 'application/pdf', 1, :sha, 'completed')"
+        ),
+        {"id": doc, "sha": "0" * 64},
+    )
+    s.execute(
+        text(
+            "INSERT INTO document_embeddings (document_id, page_number, chunk_index, content, embedding, model_name)"
+            " SELECT :doc, n, 0, 'chunk',"
+            " (SELECT array_agg(random())::vector FROM generate_series(1, 384) x WHERE n > 0),"  # one vector per row
+            " 'test-model' FROM generate_series(1, 10000) AS g(n)"
+        ),
+        {"doc": doc},
+    )
+    s.commit()
+    s.execute(text("ANALYZE document_embeddings"))
+
+    sent: list[tuple[str, object]] = []
+
+    def capture(conn, cursor, statement, parameters, context, executemany):
+        if "document_embeddings" in statement and "ORDER BY" in statement:
+            sent.append((statement, parameters))
+
+    engine = s.get_bind()
+    event.listen(engine, "before_cursor_execute", capture)
+    try:
+        hits = PgVectorStore().search(s, np.random.default_rng(1).random(384), "test-model", 10)
+        assert len(hits) == 10
+        statement, params = sent[-1]
+        cursor = s.connection().connection.cursor()
+        cursor.execute("EXPLAIN " + statement, params)
+        plan = "\n".join(r[0] for r in cursor.fetchall())
+    finally:
+        event.remove(engine, "before_cursor_execute", capture)
+        s.rollback()
+    assert "ix_document_embeddings_embedding_hnsw" in plan, plan
+
+
+def test_contains_filters_can_use_trigram_indexes(migrated_session):
+    from sqlalchemy import text
+
+    s = migrated_session
+    s.execute(text("SET LOCAL enable_seqscan = off"))  # tiny table: ask whether an index *can* serve it
+    plans = {}
+    for column, table in (("invoice_number_normalized", "invoices"), ("original_filename", "documents")):
+        rows = s.execute(text(f"EXPLAIN SELECT 1 FROM {table} WHERE {column} ILIKE '%abc%'")).scalars()
+        plans[column] = "\n".join(rows)
+    s.rollback()
+    assert "ix_invoices_invoice_number_normalized_trgm" in plans["invoice_number_normalized"], plans
+    assert "ix_documents_original_filename_trgm" in plans["original_filename"], plans

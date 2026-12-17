@@ -2314,6 +2314,40 @@
         "title": "Page[HistoryListItem]",
         "type": "object"
       },
+      "Page_InvoiceOut_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/InvoiceOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "page": {
+            "minimum": 1.0,
+            "title": "Page",
+            "type": "integer"
+          },
+          "page_size": {
+            "minimum": 1.0,
+            "title": "Page Size",
+            "type": "integer"
+          },
+          "total": {
+            "minimum": 0.0,
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "page",
+          "page_size"
+        ],
+        "title": "Page[InvoiceOut]",
+        "type": "object"
+      },
       "Page_InvoiceSearchItem_": {
         "properties": {
           "items": {
@@ -3713,6 +3747,30 @@
               "title": "Document Id",
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "maximum": 100000,
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page_size",
+            "required": false,
+            "schema": {
+              "default": 25,
+              "maximum": 1000,
+              "minimum": 1,
+              "title": "Page Size",
+              "type": "integer"
+            }
           }
         ],
         "responses": {
@@ -3720,11 +3778,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/InvoiceOut"
-                  },
-                  "title": "Response Get Invoices Api V1 Documents  Document Id  Invoices Get",
-                  "type": "array"
+                  "$ref": "#/components/schemas/Page_InvoiceOut_"
                 }
               }
             },
@@ -3761,7 +3815,7 @@
             "description": "Internal error"
           }
         },
-        "summary": "Extracted invoices with line items and validation results",
+        "summary": "Extracted invoices with line items and validation results (paginated, in document order)",
         "tags": [
           "documents"
         ]

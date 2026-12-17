@@ -163,17 +163,22 @@ def get_page(document_id: uuid.UUID, page_number: int, db: DbDep) -> PageText:
 
 @router.get(
     "/{document_id}/invoices",
-    response_model=list[InvoiceOut],
+    response_model=Page[InvoiceOut],
     responses=NOT_FOUND,
-    summary="Extracted invoices with line items and validation results",
+    summary="Extracted invoices with line items and validation results (paginated, in document order)",
 )
-def get_invoices(document_id: uuid.UUID, db: DbDep) -> list[InvoiceOut]:
+def get_invoices(document_id: uuid.UUID, db: DbDep, paging: PageDep) -> Page[InvoiceOut]:
     _get(db, document_id)
-    invoices = inv_repo.list_document_invoices(db, document_id)
+    invoices, total = inv_repo.list_document_invoices(db, document_id, paging.offset, paging.page_size)
     ids = [i.id for i in invoices]
     lines = inv_repo.line_items_for(db, ids)
     errors = inv_repo.validation_errors_for(db, ids)
-    return [invoice_out(i, lines[i.id], errors[i.id]) for i in invoices]
+    return Page[InvoiceOut](
+        items=[invoice_out(i, lines[i.id], errors[i.id]) for i in invoices],
+        total=total,
+        page=paging.page,
+        page_size=paging.page_size,
+    )
 
 
 def invoice_out(invoice, lines, errors) -> InvoiceOut:

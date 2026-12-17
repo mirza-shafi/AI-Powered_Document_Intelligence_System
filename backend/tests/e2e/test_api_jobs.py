@@ -105,8 +105,12 @@ def test_csv_upload_process_and_read_everything(api) -> None:
     assert "INV-7001" in page["text"]
     assert api.client.get(f"/api/v1/documents/{doc_id}/pages/99").status_code == 404
 
-    invoices = api.client.get(f"/api/v1/documents/{doc_id}/invoices").json()
+    invoices = api.client.get(f"/api/v1/documents/{doc_id}/invoices").json()["items"]
     assert [i["invoice_number"] for i in invoices] == ["INV-7001", "INV-7002"]
+    first_page = api.client.get(f"/api/v1/documents/{doc_id}/invoices?page_size=1").json()
+    assert (first_page["total"], len(first_page["items"])) == (2, 1)
+    second = api.client.get(f"/api/v1/documents/{doc_id}/invoices?page=2&page_size=1").json()["items"]
+    assert [first_page["items"][0]["id"], second[0]["id"]] == [i["id"] for i in invoices]
     assert invoices[0]["total"] == "110.0000"  # NUMERIC(18,4) as stored
     assert invoices[0]["version"] == 1 and invoices[0]["requires_review"] is False
 
@@ -137,7 +141,7 @@ def test_validation_errors_mark_review_and_correction_revalidates(api) -> None:
     assert [e["rule_code"] for e in errors["items"]] == ["TOTAL_MISMATCH"]
     assert errors["items"][0]["expected"] == "110" and errors["items"][0]["actual"] == "111"
 
-    inv = api.client.get(f"/api/v1/documents/{doc_id}/invoices").json()[0]
+    inv = api.client.get(f"/api/v1/documents/{doc_id}/invoices").json()["items"][0]
     assert inv["requires_review"] is True
     url = f"/api/v1/invoices/{inv['id']}"
 
@@ -182,7 +186,7 @@ def test_validation_errors_mark_review_and_correction_revalidates(api) -> None:
 def test_line_item_correction_add_and_delete(api) -> None:
     item = upload_one(api, csv_file("one.csv", CSV_OK))
     api.run(item["job_id"])
-    inv = api.client.get(f"/api/v1/documents/{item['document_id']}/invoices").json()[0]
+    inv = api.client.get(f"/api/v1/documents/{item['document_id']}/invoices").json()["items"][0]
     url = f"/api/v1/invoices/{inv['id']}"
     added = api.client.patch(
         url,
@@ -223,7 +227,7 @@ def test_correcting_the_original_clears_the_copy_duplicate_flag(api) -> None:
     second = upload_one(api, csv_file("copy.csv", CSV_OK + "\n"))
     assert api.run(second["job_id"]).status == "requires_review"
 
-    original = api.client.get(f"/api/v1/documents/{first['document_id']}/invoices").json()[0]
+    original = api.client.get(f"/api/v1/documents/{first['document_id']}/invoices").json()["items"][0]
     r = api.client.patch(
         f"/api/v1/invoices/{original['id']}",
         json={"version": original["version"], "changes": {"invoice_number": original["invoice_number"] + "-A"}},
@@ -241,7 +245,7 @@ def test_unrelated_correction_keeps_extraction_flags_until_confirmed(api) -> Non
     body = CSV_HEADER + 'INV-7301,2026-01-15,Northwind Paper Co,Example Retail,"1,000",100,"1,100",USD\n'
     item = upload_one(api, csv_file("flags.csv", body))
     assert api.run(item["job_id"]).status == "requires_review"
-    inv = api.client.get(f"/api/v1/documents/{item['document_id']}/invoices").json()[0]
+    inv = api.client.get(f"/api/v1/documents/{item['document_id']}/invoices").json()["items"][0]
     url = f"/api/v1/invoices/{inv['id']}"
 
     other = api.client.patch(url, json={"version": inv["version"], "changes": {"customer_name": "Example Retail Ltd"}})
@@ -307,7 +311,7 @@ def test_reprocess_rules(api) -> None:
     assert again.status_code == 202 and again.json()["status"] == "queued"
     assert api.run(again.json()["id"]).status == "requires_review"
 
-    inv = api.client.get(f"/api/v1/documents/{doc_id}/invoices").json()[0]
+    inv = api.client.get(f"/api/v1/documents/{doc_id}/invoices").json()["items"][0]
     api.client.patch(f"/api/v1/invoices/{inv['id']}", json={"version": inv["version"], "changes": {"total": "110"}})
     # Now completed, and it has corrections.
     blocked = api.client.post(f"/api/v1/documents/{doc_id}/reprocess")
@@ -320,7 +324,7 @@ def test_reprocess_rules(api) -> None:
 def test_reprocess_with_corrections_needs_force(api) -> None:
     item = upload_one(api, csv_file("c.csv", CSV_OK))
     api.run(item["job_id"])
-    inv = api.client.get(f"/api/v1/documents/{item['document_id']}/invoices").json()[0]
+    inv = api.client.get(f"/api/v1/documents/{item['document_id']}/invoices").json()["items"][0]
     # Introduce an error by correction, so the document is back in review but has corrections.
     api.client.patch(f"/api/v1/invoices/{inv['id']}", json={"version": 1, "changes": {"total": "1"}})
     r = api.client.post(f"/api/v1/documents/{item['document_id']}/reprocess")
@@ -356,7 +360,7 @@ def test_correction_and_reprocess_serialise_on_the_document_row(api) -> None:
     assert queued.status_code == 202, queued.text
     api.run(queued.json()["id"])
 
-    inv = api.client.get(f"/api/v1/documents/{doc_id}/invoices").json()[0]
+    inv = api.client.get(f"/api/v1/documents/{doc_id}/invoices").json()["items"][0]
     body = {"version": inv["version"], "changes": {"currency": "EUR"}}
     saved = _blocked_by_document_lock(api, doc_id, lambda: api.client.patch(f"/api/v1/invoices/{inv['id']}", json=body))
     assert saved.status_code == 200, saved.text
@@ -368,7 +372,7 @@ def test_correction_history_survives_forced_reprocess(api) -> None:
     item = upload_one(api, csv_file("h.csv", CSV_OK))
     doc_id = item["document_id"]
     api.run(item["job_id"])
-    inv = api.client.get(f"/api/v1/documents/{doc_id}/invoices").json()[0]
+    inv = api.client.get(f"/api/v1/documents/{doc_id}/invoices").json()["items"][0]
     r = api.client.patch(
         f"/api/v1/invoices/{inv['id']}",
         json={"version": 1, "changes": {"total": "1"}, "corrected_by": "reviewer", "reason": "test"},
@@ -493,7 +497,7 @@ def test_pdf_with_llm_completes_and_records_usage(api, tmp_path) -> None:
     assert provider.calls == 1
     job = api.client.get(f"/api/v1/documents/{item['document_id']}/status").json()["job"]
     assert job["llm_requests"] == 1
-    invoices = api.client.get(f"/api/v1/documents/{item['document_id']}/invoices").json()
+    invoices = api.client.get(f"/api/v1/documents/{item['document_id']}/invoices").json()["items"]
     assert invoices[0]["invoice_number"] == "INV-8801" and len(invoices[0]["line_items"]) == 2
 
 
@@ -546,7 +550,7 @@ def test_worker_superseded_by_the_sweep_writes_nothing(api, tmp_path) -> None:
         job = s.get(ProcessingJob, job_id)
         assert job.status == "queued" and job.error_code == "STUCK_JOB" and job.attempts == 1
         assert s.get(Document, job.document_id).status == "queued"
-    assert api.client.get(f"/api/v1/documents/{item['document_id']}/invoices").json() == []
+    assert api.client.get(f"/api/v1/documents/{item['document_id']}/invoices").json()["items"] == []
 
     # The re-queued attempt runs normally.
     assert api.run(item["job_id"], provider=Scripted([llm_reply(inv)])).status == "completed"

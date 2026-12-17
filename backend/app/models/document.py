@@ -32,6 +32,12 @@ class Document(TimestampMixin, Base):
         Index("ix_documents_status_created_at", "status", "created_at"),
         Index("ix_documents_sha256", "sha256"),
         Index("ix_documents_original_filename_lower", text("lower(original_filename)")),
+        Index(
+            "ix_documents_original_filename_trgm",
+            "original_filename",
+            postgresql_using="gin",
+            postgresql_ops={"original_filename": "gin_trgm_ops"},
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
