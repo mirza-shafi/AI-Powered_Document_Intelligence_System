@@ -257,10 +257,12 @@ Requirement-by-requirement status: [docs/traceability.md](docs/traceability.md).
 - The API has no delete, job cancel, sorting or date-range filters, so the UI does not offer them. Notifications are built from processing history, and their read state is kept per browser.
 - A few colours in the required Cottage palette are just under the WCAG AA contrast ratio (white on the primary orange is 4.45:1); see ADR-050.
 - The overview has no date range or trend charts (the API has no time-series statistics), and validation findings cannot open Review filtered by rule (no such filter in the API).
-- Progress is polled (every 1.5 to 2 seconds while work is running), not pushed.
+- Progress is polled (every 2 to 3 seconds while work is running, paused while the tab is hidden), not pushed.
 - Cross-verification holds both sides in memory; each side is limited to 2,000 invoices by default.
 - After an API restart the embedding model loads in the background (about 28 s here); semantic queries in that window wait for it.
 - The backend image is about 2.3 GB, mostly PyTorch and ONNX Runtime (CPU builds).
+- Open items from the code audit: downloads are buffered in browser memory; two workers processing copies of the same invoice at the same moment can miss each other's duplicate; grounding checks that a value is printed somewhere in the unit, not next to its label; a sheet the column mapper cannot read goes to the LLM in one call; all sheets of a workbook are kept in memory until the invoice stage; correction history kept from before a forced reprocess is stored but not listed by any endpoint.
+- The evaluation and the 1,000-page benchmark were last run on 2026-12-14, before the audit fixes (stricter review flags, optimal matching); they were not re-run.
 
 ## AI assistance
 

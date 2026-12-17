@@ -1,6 +1,82 @@
 # Test results
 
-Raw output of commands run during Phases 1 to 5 and the final wrap-up on 2026-12-14, and the frontend redesign and UI refinement on 2026-12-17 (macOS arm64 host, Docker Desktop Linux arm64 VM). The newest phase comes first; earlier records follow unchanged. Output is pasted as captured; ANSI colour codes were stripped, and long outputs are trimmed where marked. Mocked (`unit`) and real-service (`e2e`) results are reported separately.
+Raw output of commands run during Phases 1 to 5 and the final wrap-up on 2026-12-14, and the frontend redesign, UI refinement and audit fixes on 2026-12-17 (macOS arm64 host, Docker Desktop Linux arm64 VM). The newest phase comes first; earlier records follow unchanged. Output is pasted as captured; ANSI colour codes were stripped, and long outputs are trimmed where marked. Mocked (`unit`) and real-service (`e2e`) results are reported separately.
+
+## Audit fixes (2026-12-17)
+
+Checks after fixing the findings of the code audit (ADR-059 to ADR-068). macOS arm64 host, Node 25.2.0, Docker Desktop. Images rebuilt (`docker compose build migrate frontend`, `docker compose --profile test build tests`); the local database was migrated with `docker compose run --rm --no-deps migrate`, then backend, worker and frontend were recreated with `docker compose up -d --no-deps backend worker frontend`.
+
+### Summary
+
+| Check | Result |
+|---|---|
+| `docker compose run --rm --no-deps migrate` | `Running upgrade 0002 -> 0003`, `Running upgrade 0003 -> 0004` |
+| `/ready` after the restart | `{"status":"ready","checks":{"database":"ok","pgvector":"ok","queue":"ok","storage":"ok"}}` |
+| Backend `pytest -q -rs` in the rebuilt test image | 356 passed in 146.28s, 0 skipped (294 `unit`, 62 `e2e`, including the Groq e2e tests) |
+| `ruff check .` and `ruff format --check .` (backend) | All checks passed; 111 files already formatted |
+| `pytest -q scripts/tests` (scripts mounted) | 15 passed in 6.72s; `ruff` on `scripts`: all checks passed, 10 files already formatted |
+| Frontend `npm run lint` / `typecheck` / `check:api` | exit 0 / exit 0 / `API types up to date` |
+| Frontend `npm test` | 21 passed in 3 files |
+| Frontend `npm run build` | exit 0, 13 static pages |
+| `npm audit --omit=dev` | found 0 vulnerabilities |
+| `scripts/ui_interaction_check.js` (`REUSE=1`) | 25 passed, 0 failed, 0 console errors, 0 failed requests |
+| `scripts/ui_refinement_check.js` | 40 passed, 0 failed; failed requests 25, forced on purpose 15, unexpected 0 |
+| Live upload of `datasets/generated/digital_modern.pdf` through the worker | reached `requires_review` with `uncertain fields: line_items, subtotal, total` (see below), then `completed` with 0 findings after the fix and a reprocess |
+
+New tests were checked against the code before each fix where that was possible: the middleware tests (3 failed on the old code), the optimal-matching test (failed with greedy matching) and the EXIF test (failed without `exif_transpose`). A first EXIF test that OCRed a sideways photo passed with and without the fix, so it was replaced by one that checks the orientation of the image OCR receives.
+
+### Regression found in the live run
+
+The model returned amounts with thousands separators although the prompt asks for plain decimals:
+
+```
+"1,807.04"|"2,168.45"|{"page": 1, "amount": "66.96", "quantity": "3", "unit_price": "22.32", "description": "A4 paper box"}|...
+```
+
+The first version of the strict amount parsing (ADR-060) marked every such value uncertain, which would have sent every invoice over 999 to review. It now marks a grouped value uncertain only when the reading is ambiguous (`1,250`) or fails (commit `50e8282`). After rebuilding and reprocessing the same document:
+
+```
+completed done
+0 []
+```
+
+The labelled evaluation (`scripts/evaluate.py`) and the 1,000-page benchmark were **not** re-run after these fixes; the numbers in `evaluation_report.md` are from 2026-12-14.
+
+### Backend
+
+```
+........................................................................ [ 80%]
+....................................................................     [100%]
+356 passed in 146.28s (0:02:26)
+294/356 tests collected (62 deselected) in 5.55s
+62/356 tests collected (294 deselected) in 6.90s
+```
+
+### Frontend
+
+```
+ Test Files  3 passed (3)
+      Tests  21 passed (21)
+✓ Compiled successfully in 2.1s
+✓ Generating static pages using 7 workers (13/13) in 701ms
+found 0 vulnerabilities
+```
+
+### Browser checks
+
+```
+25 passed, 0 failed
+
+CONSOLE ERRORS: 0
+HTTP >=400 / FAILED REQUESTS: 0
+```
+
+```
+40 passed, 0 failed
+HTTP >=400 / failed requests: 25 (forced on purpose: 15); unexpected: 0
+```
+
+Data written by these checks: one synthetic upload (`digital_modern.pdf`) and its reprocess, one verification run, and one save-and-revert correction on synthetic invoice NW/26/6026 (interaction check).
 
 ## UI refinement (2026-12-17)
 
