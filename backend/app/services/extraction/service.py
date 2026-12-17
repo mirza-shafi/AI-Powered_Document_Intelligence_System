@@ -104,6 +104,13 @@ def extract_from_tables(
     extractor = InvoiceExtractor(provider, cache, settings) if provider else None
     for sheet_index, (page_number, table) in enumerate(tables, 1):
         mapping = map_sheet(table)
+        formulas = table.details.get("formulas_without_values")
+        formula_reason = (
+            f"{formulas} formula cell(s) in sheet '{table.name}' have no saved value and read as empty; "
+            "open and save the file in Excel, then reprocess"
+            if formulas
+            else None
+        )
         if mapping.mapped:
             for i, inv in enumerate(mapping.invoices):
                 reasons = []
@@ -113,6 +120,8 @@ def extract_from_tables(
                     )
                 if inv.uncertain_fields:
                     reasons.append("uncertain fields: " + ", ".join(sorted(inv.uncertain_fields)))
+                if formula_reason:
+                    reasons.append(formula_reason)
                 out.outcomes.append(UnitOutcome(invoice=inv, review_reasons=reasons))
             continue
         if not table.rows:
@@ -123,6 +132,8 @@ def extract_from_tables(
             outcome.invoice.sheet_name = table.name
             outcome.invoice.page_start = outcome.invoice.page_end = None
             outcome.review_reasons.append("spreadsheet extracted by LLM fallback (column mapping failed)")
+            if formula_reason:
+                outcome.review_reasons.append(formula_reason)
         out.outcomes.append(outcome)
         if on_unit:
             on_unit(sheet_index, len(tables))  # only after an LLM fallback; mapped sheets take no time

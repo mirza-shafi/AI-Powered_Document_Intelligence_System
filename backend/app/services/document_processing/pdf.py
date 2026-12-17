@@ -36,6 +36,9 @@ GARBAGE_MAX_RATIO = 0.10
 IMAGE_DOMINATED = 0.5
 THIN_TEXT_CHARS = 200
 THIN_TEXT_COVERAGE = 0.05
+# A page mostly covered by images with only a little text area (a digital header or footer over a scanned
+# body) is OCRed whole: the digital text alone would miss the body.
+HYBRID_TEXT_COVERAGE = 0.15
 # Below this, a page is too large to render within the pixel budget and is reported, not OCRed.
 MIN_RENDER_DPI = 50
 
@@ -65,6 +68,8 @@ def choose_method(metrics: dict[str, float], min_text_chars: int) -> str:
         and usable < THIN_TEXT_CHARS
         and metrics["text_coverage"] < THIN_TEXT_COVERAGE
     ):
+        return "ocr"
+    if metrics["image_coverage"] >= IMAGE_DOMINATED and metrics["text_coverage"] < HYBRID_TEXT_COVERAGE:
         return "ocr"
     return "digital"
 

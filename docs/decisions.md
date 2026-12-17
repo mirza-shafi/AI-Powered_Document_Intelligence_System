@@ -509,6 +509,18 @@ Index: [ADR-001](#adr-001-python-fastapi-backend) · [002](#adr-002-groq-free-ti
 - **Trade-off.** API change for clients of the invoices endpoint (only this repo's frontend and scripts). Trigram indexes add write cost on insert.
 - **Verification.** e2e tests: pagination of the invoices endpoint; EXPLAIN of the statement `PgVectorStore.search` actually sends, on 10,000 embeddings, uses `ix_document_embeddings_embedding_hnsw`; with sequential scans disabled the contains filters use the trigram indexes (proves they can serve the query, not that the planner prefers them on small tables). Migration cycle test passes with `0004`.
 
+## ADR-067 File-processing robustness: decoder errors, hybrid pages, cell budget, uncached formulas
+
+- **Context.** Audit findings DP-4, DP-6, DP-7 and DP-8. Parser failures outside the caught exception types (malformed sheet XML, OpenCV errors on odd frames) became `INTERNAL_ERROR`, and only `ProcessingError` rolled back committed page batches. A page with a digital header over a scanned body was treated as digital and the body was lost. The spreadsheet budget counted rows only. Formula cells whose result was never saved (files written by scripts) read as empty with no warning.
+- **Choice.**
+  - Any openpyxl failure while opening or reading a workbook is `CORRUPT_FILE`; an OpenCV error on one image frame fails that page only (`PAGE_FAILED`). Any exception during text extraction deletes the document's pages before it propagates.
+  - A page with image coverage of at least 50% and text coverage under 15% is OCRed whole.
+  - `MAX_SPREADSHEET_CELLS` (default 5,000,000) limits cells across all sheets; error `TOO_MANY_CELLS`.
+  - XLSX files are read a second time (read-only, formulas instead of values) row by row alongside the values; formula cells without a value are counted per sheet, and every invoice from that sheet gets a review reason.
+- **Not done.** All tables of a workbook are still held in memory until the invoice stage (DP-7, second part); page text for boundary detection is still loaded at once (DP-10).
+- **Trade-off.** XLSX parsing reads the file twice. Some digital pages with large decorative images and little text are now OCRed.
+- **Verification.** Unit tests: cell limit, malformed sheet XML gives `CORRUPT_FILE`, uncached formula counted and turned into a review reason, hybrid heuristic case. The page cleanup on unexpected errors was checked by reading the code only.
+
 ## Assumptions
 
 Agreed in the Phase 1 review.

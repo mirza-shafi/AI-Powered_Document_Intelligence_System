@@ -30,5 +30,7 @@ def extract_pages(path: Path, file_type: str, settings: Settings, ocr_engine: Oc
             path, ocr_engine, max_pixels=settings.max_image_pixels, max_frames=settings.max_pdf_pages
         )
     if file_type in ("xlsx", "xls", "csv"):
-        return iter_spreadsheet_pages(path, file_type, max_rows=settings.max_spreadsheet_rows)
+        return iter_spreadsheet_pages(
+            path, file_type, max_rows=settings.max_spreadsheet_rows, max_cells=settings.max_spreadsheet_cells
+        )
     raise ValueError(f"unsupported file type: {file_type}")

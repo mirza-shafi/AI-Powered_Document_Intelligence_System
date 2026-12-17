@@ -54,6 +54,8 @@ class Settings(BaseSettings):
     pdf_min_text_chars: int = Field(30, ge=0)
     max_image_pixels: int = Field(60_000_000, ge=1_000_000)  # decompression-bomb guard
     max_spreadsheet_rows: int = Field(200_000, ge=1)
+    # Cells, not just rows: a sheet of 16,384-column rows fits the row limit but not memory.
+    max_spreadsheet_cells: int = Field(5_000_000, ge=1)
     max_zip_uncompressed_mb: int = Field(500, ge=1)  # XLSX zip-bomb guard
     max_files_per_upload: int = Field(20, ge=1, le=200)
 

@@ -79,6 +79,12 @@ def process_document_text(
         session.commit()
         log.warning("document failed", extra={"document_id": str(document.id), "error_code": exc.code.value})
         raise
+    except Exception:
+        # Unexpected failure (the pipeline reports INTERNAL_ERROR or retries): still no half-processed document.
+        session.rollback()
+        repo.delete_pages(session, document.id)
+        session.commit()
+        raise
     document.page_count = summary.pages
     document.error_code = document.error_message = None
     session.commit()

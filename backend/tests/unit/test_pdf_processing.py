@@ -115,6 +115,8 @@ def test_page_limit(tmp_path: Path) -> None:
         ({"usable_chars": 60, "garbage_ratio": 0, "text_coverage": 0.01, "image_coverage": 0.95}, "ocr"),
         # Searchable scan (scan + full OCR text layer): keep the existing text.
         ({"usable_chars": 1500, "garbage_ratio": 0, "text_coverage": 0.4, "image_coverage": 1.0}, "digital"),
+        # Digital header over a scanned body: plenty of header text, but little text area on a full-page image.
+        ({"usable_chars": 400, "garbage_ratio": 0, "text_coverage": 0.08, "image_coverage": 0.85}, "ocr"),
     ],
 )
 def test_choose_method_heuristic(metrics: dict, expected: str) -> None:

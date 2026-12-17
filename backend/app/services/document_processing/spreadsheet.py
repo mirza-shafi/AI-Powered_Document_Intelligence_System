@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import csv
 import datetime as dt
+import logging
 import time
 import zipfile
 from collections.abc import Iterable, Iterator
@@ -19,6 +20,8 @@ from charset_normalizer import from_bytes
 
 from app.services.document_processing.errors import ErrorCode, ProcessingError
 from app.services.document_processing.types import PageResult
+
+log = logging.getLogger(__name__)
 
 CSV_SAMPLE_BYTES = 256 * 1024
 CSV_DELIMITERS = ",;\t|"
@@ -55,14 +58,23 @@ def render_table_text(table: SheetTable) -> str:
     return "\n".join(f"Row {n}: " + " | ".join(c for c in cells) for n, cells in table.rows)
 
 
-class _RowBudget:
-    def __init__(self, limit: int) -> None:
-        self.limit, self.used = limit, 0
+DEFAULT_MAX_CELLS = 5_000_000
 
-    def take(self) -> None:
+
+class _RowBudget:
+    """Rows and non-empty-row cells across all sheets of one file."""
+
+    def __init__(self, limit: int, cell_limit: int = DEFAULT_MAX_CELLS) -> None:
+        self.limit, self.used = limit, 0
+        self.cell_limit, self.cells = cell_limit, 0
+
+    def take(self, cells: int = 0) -> None:
         self.used += 1
+        self.cells += cells
         if self.used > self.limit:
             raise ProcessingError(ErrorCode.TOO_MANY_ROWS, f"Spreadsheet has more than {self.limit} rows")
+        if self.cells > self.cell_limit:
+            raise ProcessingError(ErrorCode.TOO_MANY_CELLS, f"Spreadsheet has more than {self.cell_limit} cells")
 
 
 def _collect(name: str, rows: Iterable[tuple[int, Iterable[object]]], budget: _RowBudget) -> SheetTable:
@@ -73,7 +85,7 @@ def _collect(name: str, rows: Iterable[tuple[int, Iterable[object]]], budget: _R
         while cells and cells[-1] == "":
             cells.pop()
         if any(cells):
-            budget.take()
+            budget.take(len(cells))
             table.rows.append((number, cells))
             table.numeric.update(
                 (number, i)
@@ -83,30 +95,61 @@ def _collect(name: str, rows: Iterable[tuple[int, Iterable[object]]], budget: _R
     return table
 
 
-def read_xlsx(path: Path, max_rows: int) -> Iterator[SheetTable]:
+def _is_formula(value: object) -> bool:
+    return (isinstance(value, str) and value.startswith("=")) or type(value).__name__ in (
+        "ArrayFormula",
+        "DataTableFormula",
+    )
+
+
+def read_xlsx(path: Path, max_rows: int, max_cells: int = DEFAULT_MAX_CELLS) -> Iterator[SheetTable]:
     from openpyxl import load_workbook
     from openpyxl.utils.exceptions import InvalidFileException
 
     try:
         wb = load_workbook(path, read_only=True, data_only=True)
+        # Second read-only pass over the same rows to see formulas: a formula whose result was never saved
+        # (files written by scripts, not Excel) reads as an empty cell with data_only=True.
+        formulas_wb = load_workbook(path, read_only=True, data_only=False)
     except (zipfile.BadZipFile, InvalidFileException, KeyError, OSError, ValueError) as exc:
         raise ProcessingError(ErrorCode.CORRUPT_FILE, "Workbook is corrupt or unreadable") from exc
-    budget = _RowBudget(max_rows)
+    except Exception as exc:  # malformed XML and other parser failures inside openpyxl
+        log.warning("workbook could not be opened", extra={"error_type": type(exc).__name__})
+        raise ProcessingError(ErrorCode.CORRUPT_FILE, "Workbook is corrupt or unreadable") from exc
+    budget = _RowBudget(max_rows, max_cells)
     try:
-        for ws in wb.worksheets:
+        for ws, ws_formulas in zip(wb.worksheets, formulas_wb.worksheets, strict=True):
+            missing = 0
+
+            def rows(ws=ws, ws_formulas=ws_formulas):
+                nonlocal missing
+                # min_row=1 makes openpyxl yield leading and in-between empty rows, so numbers match the sheet.
+                # Same file, same rows; strict=False so a reader quirk cannot turn into a crash here.
+                pairs = zip(
+                    ws.iter_rows(min_row=1, values_only=True),
+                    ws_formulas.iter_rows(min_row=1, values_only=True),
+                    strict=False,
+                )
+                for number, (values, raw) in enumerate(pairs, start=1):
+                    missing += sum(1 for v, f in zip(values, raw, strict=False) if v is None and _is_formula(f))
+                    yield number, values
+
             try:
-                # min_row=1 makes openpyxl yield leading and in-between empty rows, so enumerate() matches row numbers.
-                rows = enumerate(ws.iter_rows(min_row=1, values_only=True), start=1)
-                yield _collect(ws.title, rows, budget)
+                table = _collect(ws.title, rows(), budget)
             except ProcessingError:
                 raise
-            except (zipfile.BadZipFile, KeyError, OSError, ValueError) as exc:
+            except Exception as exc:  # bad XML, bad zip member, unexpected cell types
+                log.warning("workbook sheet could not be read", extra={"error_type": type(exc).__name__})
                 raise ProcessingError(ErrorCode.CORRUPT_FILE, "Workbook sheet is corrupt") from exc
+            if missing:
+                table.details["formulas_without_values"] = missing
+            yield table
     finally:
         wb.close()
+        formulas_wb.close()
 
 
-def read_xls(path: Path, max_rows: int) -> Iterator[SheetTable]:
+def read_xls(path: Path, max_rows: int, max_cells: int = DEFAULT_MAX_CELLS) -> Iterator[SheetTable]:
     import xlrd
     import xlrd.compdoc
 
@@ -118,7 +161,7 @@ def read_xls(path: Path, max_rows: int) -> Iterator[SheetTable]:
         raise ProcessingError(ErrorCode.CORRUPT_FILE, "Workbook is corrupt or unreadable") from exc
     except (xlrd.compdoc.CompDocError, OSError, ValueError, AssertionError, IndexError, KeyError) as exc:
         raise ProcessingError(ErrorCode.CORRUPT_FILE, "Workbook is corrupt or unreadable") from exc
-    budget = _RowBudget(max_rows)
+    budget = _RowBudget(max_rows, max_cells)
     try:
         for index in range(book.nsheets):
             sheet = book.sheet_by_index(index)
@@ -170,7 +213,7 @@ def detect_delimiter(text_sample: str) -> str:
         return ","
 
 
-def read_csv(path: Path, max_rows: int) -> Iterator[SheetTable]:
+def read_csv(path: Path, max_rows: int, max_cells: int = DEFAULT_MAX_CELLS) -> Iterator[SheetTable]:
     with path.open("rb") as fh:
         sample = fh.read(CSV_SAMPLE_BYTES)
     if not sample.strip():
@@ -179,7 +222,7 @@ def read_csv(path: Path, max_rows: int) -> Iterator[SheetTable]:
     try:
         text_sample = sample.decode(encoding, errors="ignore")
         delimiter = detect_delimiter(text_sample)
-        budget = _RowBudget(max_rows)
+        budget = _RowBudget(max_rows, max_cells)
         with path.open("r", encoding=encoding, newline="", errors="strict") as fh:
             reader = csv.reader(fh, delimiter=delimiter)
             table = _collect(path.stem, ((i, row) for i, row in enumerate(reader, start=1)), budget)
@@ -196,10 +239,12 @@ def read_csv(path: Path, max_rows: int) -> Iterator[SheetTable]:
     yield table
 
 
-def iter_spreadsheet_pages(path: Path, file_type: str, *, max_rows: int) -> Iterator[PageResult]:
+def iter_spreadsheet_pages(
+    path: Path, file_type: str, *, max_rows: int, max_cells: int = DEFAULT_MAX_CELLS
+) -> Iterator[PageResult]:
     readers = {"xlsx": read_xlsx, "xls": read_xls, "csv": read_csv}
     started = time.perf_counter()
-    for index, table in enumerate(readers[file_type](path, max_rows)):
+    for index, table in enumerate(readers[file_type](path, max_rows, max_cells)):
         result = PageResult(
             page_number=index + 1,
             method="spreadsheet",

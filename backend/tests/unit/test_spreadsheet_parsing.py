@@ -144,3 +144,47 @@ def test_detect_delimiter_fallback() -> None:
 )
 def test_cell_to_str(value: object, expected: str) -> None:
     assert cell_to_str(value) == expected
+
+
+def test_cell_limit(tmp_path: Path) -> None:
+    path = tmp_path / "wide.csv"
+    path.write_text(",".join(f"c{i}" for i in range(50)) + "\n" + ",".join("1" * 50) + "\n")
+    with pytest.raises(ProcessingError) as exc:
+        list(iter_spreadsheet_pages(path, "csv", max_rows=1000, max_cells=60))
+    assert exc.value.code == ErrorCode.TOO_MANY_CELLS
+
+
+def test_malformed_sheet_xml_is_corrupt_not_internal(tmp_path: Path) -> None:
+    import zipfile
+
+    wb = Workbook()
+    wb.active.append(["Invoice No", "Total"])
+    good = tmp_path / "good.xlsx"
+    wb.save(good)
+    bad = tmp_path / "bad.xlsx"
+    with zipfile.ZipFile(good) as src, zipfile.ZipFile(bad, "w") as dst:
+        for item in src.infolist():
+            data = src.read(item.filename)
+            if item.filename == "xl/worksheets/sheet1.xml":
+                data = data.replace(b"<sheetData>", b"<sheetData><row r='1'><c r='A1' t='s'><v>oops")
+            dst.writestr(item, data)
+    with pytest.raises(ProcessingError) as exc:
+        _pages(bad, "xlsx")
+    assert exc.value.code == ErrorCode.CORRUPT_FILE
+
+
+def test_formulas_without_saved_values_are_counted(tmp_path: Path) -> None:
+    from app.core.config import Settings
+    from app.services.extraction.cache import MemoryCache
+    from app.services.extraction.service import extract_from_tables
+
+    wb = Workbook()  # openpyxl writes formulas without cached results, like many export scripts
+    ws = wb.active
+    ws.append(["Invoice No", "Subtotal", "Tax", "Total"])
+    ws.append(["INV-1", 100, 10, "=B2+C2"])
+    path = tmp_path / "formulas.xlsx"
+    wb.save(path)
+    [page] = _pages(path, "xlsx")
+    assert page.table.details["formulas_without_values"] == 1
+    result = extract_from_tables([(1, page.table)], None, MemoryCache(), Settings())
+    assert any("formula cell(s)" in r for r in result.outcomes[0].review_reasons)

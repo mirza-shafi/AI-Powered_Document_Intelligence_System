@@ -6,6 +6,7 @@ import time
 from collections.abc import Iterator
 from pathlib import Path
 
+import cv2
 import numpy as np
 from PIL import Image, ImageSequence, UnidentifiedImageError
 
@@ -61,5 +62,7 @@ def iter_image_pages(path: Path, engine: OcrEngine, *, max_pixels: int, max_fram
                     result.ocr_confidence = round(ocr.mean_confidence, 4)
             except OcrError as exc:
                 result.error_code, result.error_message = ErrorCode.OCR_FAILED.value, str(exc)
+            except cv2.error:  # a frame OpenCV cannot process (odd depth, degenerate size): this page only
+                result.error_code, result.error_message = ErrorCode.PAGE_FAILED.value, "Frame could not be processed"
             result.duration_ms = int((time.perf_counter() - started) * 1000)
             yield result
