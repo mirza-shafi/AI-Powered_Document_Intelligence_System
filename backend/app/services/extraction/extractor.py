@@ -22,7 +22,7 @@ from app.services.extraction.boundaries import InvoiceUnit
 from app.services.extraction.cache import LlmCache, cache_key
 from app.services.extraction.grounding import ground
 from app.services.extraction.llm import LlmError, LlmOutputError, LlmProvider, LlmUsage
-from app.services.extraction.normalize import normalize_currency, parse_date, parse_decimal
+from app.services.extraction.normalize import normalize_currency, parse_date, parse_plain_decimal
 from app.services.extraction.schemas import (
     HEADER_FIELDS,
     INVOICE_JSON_SCHEMA,
@@ -79,9 +79,8 @@ def to_extracted(llm: LlmInvoice, unit_pages: list[int]) -> ExtractedInvoice:
     if inv.invoice_date_raw:
         inv.raw_values["invoice_date"] = inv.invoice_date_raw[:64]
     for name in ("subtotal", "tax", "total"):
-        raw = getattr(llm, name)
-        value = parse_decimal(raw)
-        if raw is not None and value is None:
+        value, uncertain = parse_plain_decimal(getattr(llm, name))
+        if uncertain:
             inv.uncertain_fields.add(name)
         setattr(inv, name, value)
 
@@ -91,6 +90,8 @@ def to_extracted(llm: LlmInvoice, unit_pages: list[int]) -> ExtractedInvoice:
             inv.uncertain_fields.add("currency")
 
     # Re-derive the date from the printed text where possible; never trust the model's reading of 03/04.
+    # The model's ISO date is used only when the printed text is a format parse_date does not know
+    # (an ambiguous numeric date, including a two-digit year, is never taken from the model).
     parsed, ambiguous = parse_date(inv.invoice_date_raw) if inv.invoice_date_raw else (None, False)
     if parsed is None and not ambiguous and llm.invoice_date:
         parsed, ambiguous = parse_date(llm.invoice_date)
@@ -100,12 +101,15 @@ def to_extracted(llm: LlmInvoice, unit_pages: list[int]) -> ExtractedInvoice:
 
     valid_pages = set(unit_pages)
     for item in llm.line_items:
+        numbers = {k: parse_plain_decimal(getattr(item, k)) for k in ("quantity", "unit_price", "amount")}
+        if any(uncertain for _, uncertain in numbers.values()):
+            inv.uncertain_fields.add("line_items")
         inv.line_items.append(
             LineItem(
                 description=(item.description or "").strip() or None,
-                quantity=parse_decimal(item.quantity),
-                unit_price=parse_decimal(item.unit_price),
-                amount=parse_decimal(item.amount),
+                quantity=numbers["quantity"][0],
+                unit_price=numbers["unit_price"][0],
+                amount=numbers["amount"][0],
                 source_page=item.page if item.page in valid_pages else None,
             )
         )

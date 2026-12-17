@@ -4,7 +4,7 @@ from decimal import Decimal
 import pytest
 
 from app.core.config import Settings
-from app.services.document_processing.spreadsheet import SheetTable
+from app.services.document_processing.spreadsheet import SheetTable, _collect, _RowBudget
 from app.services.extraction.cache import MemoryCache
 from app.services.extraction.column_mapping import map_header, map_sheet
 from app.services.extraction.service import extract_from_tables
@@ -129,3 +129,17 @@ def test_mapped_tables_need_no_llm() -> None:
     out = extract_from_tables([(1, table)], None, MemoryCache(), Settings())
     assert [o.invoice.invoice_number for o in out.outcomes] == ["INV-1", "INV-2"]
     assert out.usage.requests == 0
+
+
+def test_numeric_cells_are_exact_and_text_cells_with_one_group_of_three_are_flagged() -> None:
+    header = ["Invoice No", "Description", "Qty", "Unit Price", "Amount", "Total"]
+    rows = [
+        (1, header),
+        (2, ["INV-1", "Cable ties", 2.5, 0.125, 0.31, 1.125]),  # numbers as stored in a workbook
+        (3, ["INV-2", "Paper", "2", "1.250", "2.50", "2.50"]),  # text: 1.250 could be 1250
+    ]
+    table = _collect("Sheet1", rows, _RowBudget(100))
+    first, second = map_sheet(table).invoices
+    assert first.line_items[0].unit_price == Decimal("0.125") and first.total == Decimal("1.125")
+    assert not first.uncertain_fields
+    assert second.line_items[0].unit_price == Decimal("1250") and "line_items" in second.uncertain_fields

@@ -111,6 +111,28 @@ def test_unparseable_amount_becomes_uncertain() -> None:
     assert res.invoice.subtotal is None and "subtotal" in res.invoice.uncertain_fields
 
 
+def test_three_decimal_amounts_from_the_model_are_exact() -> None:
+    page = PAGE + "\nCable ties 2.500 0.125 0.31"
+    items = [{"description": "Cable ties", "quantity": "2.500", "unit_price": "0.125", "amount": "0.31", "page": 1}]
+    res, _, _ = _extract([reply(line_items=items)], pages={1: page})
+    item = res.invoice.line_items[0]
+    assert (item.quantity, item.unit_price) == (Decimal("2.500"), Decimal("0.125"))
+    assert "line_items" not in res.invoice.uncertain_fields
+
+
+def test_amount_not_in_plain_format_is_uncertain() -> None:
+    page = PAGE.replace("110.00", "1,110.00")
+    res, _, _ = _extract([reply(total="1,110.00")], pages={1: page})
+    assert res.invoice.total == Decimal("1110.00") and "total" in res.invoice.uncertain_fields
+
+
+def test_two_digit_year_date_not_taken_from_the_model() -> None:
+    page = PAGE.replace("2026-01-15", "03/04/26")
+    res, _, _ = _extract([reply(invoice_date="2026-04-03", invoice_date_raw="03/04/26")], pages={1: page})
+    assert res.invoice.invoice_date is None and res.invoice.date_ambiguous
+    assert "invoice_date" in res.invoice.uncertain_fields
+
+
 def test_one_repair_retry_on_malformed_json() -> None:
     res, provider, usage = _extract(['{"invoice_number": "INV-1001"', reply()])
     assert res.repaired and usage.repairs == 1 and usage.requests == 2

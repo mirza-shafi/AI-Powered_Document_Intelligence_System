@@ -8,9 +8,13 @@ from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 
 _CURRENCY_NOISE = re.compile(r"[^\d,.\-()]")
-_THOUSANDS_DOT = re.compile(r"^-?\d{1,3}(\.\d{3})+(,\d+)?$")  # 1.234,56
-_THOUSANDS_COMMA = re.compile(r"^-?\d{1,3}(,\d{3})+(\.\d+)?$")  # 1,234.56
+# A leading group of "0" is never a thousands group: 0.125 and 0,125 are plain decimals.
+_THOUSANDS_DOT = re.compile(r"^-?[1-9]\d{0,2}(\.\d{3})+(,\d+)?$")  # 1.234,56
+_THOUSANDS_COMMA = re.compile(r"^-?[1-9]\d{0,2}(,\d{3})+(\.\d+)?$")  # 1,234.56
 _PLAIN = re.compile(r"^-?\d+([.,]\d+)?$")
+_STRICT_DOT_DECIMAL = re.compile(r"^-?\d+(\.\d+)?$")
+# "1.250" or "1,250": one separator followed by exactly three digits reads as 1250 or as 1.25.
+_ONE_GROUP_OF_THREE = re.compile(r"^-?[1-9]\d{0,2}[.,]\d{3}$")
 _NUMBER_TOKEN = re.compile(r"\(?-?\d[\d.,]*\d\)?|\d")
 # "1 234.50" / "1'234.50": a single space or apostrophe between groups of exactly three digits.
 _GROUPED_TOKEN = re.compile(r"(?<![\d.,])\d{1,3}(?:[ '\u202f]\d{3})+(?:[.,]\d{1,4})?(?![\d])")
@@ -54,6 +58,33 @@ def parse_decimal(value: object) -> Decimal | None:
     return -d if negative else d
 
 
+def parse_amount(value: object) -> tuple[Decimal | None, bool]:
+    """Parse printed free text. Returns (value, ambiguous): "1.250" / "1,250" read as 1250 (thousands
+    grouping, as parse_decimal does) but are flagged, because they may equally mean 1.25."""
+    if value is None or isinstance(value, Decimal | int | float):
+        return parse_decimal(value), False
+    s = _CURRENCY_NOISE.sub("", str(value)).strip("()")
+    return parse_decimal(value), bool(_ONE_GROUP_OF_THREE.match(s))
+
+
+def parse_plain_decimal(value: object) -> tuple[Decimal | None, bool]:
+    """Parse a value the LLM was told to give as a plain dot decimal ("1234.50"). Returns (value, uncertain).
+    Values in that format are read exactly, so "0.125" and "2.500" stay 0.125 and 2.5. Anything else means
+    the model ignored the format: it is parsed as printed text and marked uncertain."""
+    if value is None:
+        return None, False
+    s = str(value).strip()
+    if not s:
+        return None, False
+    if _STRICT_DOT_DECIMAL.match(s):
+        try:
+            return Decimal(s), False
+        except InvalidOperation:
+            return None, True
+    parsed, _ = parse_amount(s)
+    return parsed, True
+
+
 def numbers_in_text(text: str) -> set[Decimal]:
     """Every amount printed in the text, under both decimal-separator conventions."""
     found: set[Decimal] = set()
@@ -71,6 +102,8 @@ def numbers_in_text(text: str) -> set[Decimal]:
             found.add(Decimal(token.replace(",", ".")))
         if re.fullmatch(r"\d{1,3}(\.\d{3})+", token):
             found.add(Decimal(token.replace(".", "")))
+        if re.fullmatch(r"\d{1,3}[.,]\d{3}", token):  # "1.250" / "1,250": also the three-decimal reading
+            found.add(Decimal(token.replace(",", ".")))
     return found
 
 
@@ -88,6 +121,8 @@ _DATE_FORMATS_UNAMBIGUOUS = (
     "%d-%B-%Y",
 )
 _NUMERIC_DMY = re.compile(r"^(\d{1,2})[/.\-](\d{1,2})[/.\-](\d{4})$")
+# 03/04/26: day, month and even year order are uncertain (DD/MM/YY, MM/DD/YY, YY/MM/DD).
+_NUMERIC_TWO_DIGIT_YEAR = re.compile(r"^\d{1,2}[/.\-]\d{1,2}[/.\-]\d{2}$")
 
 
 def parse_date(value: object) -> tuple[date | None, bool]:
@@ -125,6 +160,8 @@ def parse_date(value: object) -> tuple[date | None, bool]:
             return options.pop(), False
         if len(options) > 1:
             return None, True
+    if _NUMERIC_TWO_DIGIT_YEAR.match(s):
+        return None, True
     return None, False
 
 

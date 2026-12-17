@@ -8,8 +8,10 @@ from app.services.extraction.normalize import (
     normalize_invoice_number,
     normalize_name,
     numbers_in_text,
+    parse_amount,
     parse_date,
     parse_decimal,
+    parse_plain_decimal,
 )
 
 pytestmark = pytest.mark.unit
@@ -78,3 +80,52 @@ def test_normalizers() -> None:
     assert normalize_currency("€") == "EUR"
     assert normalize_currency("$") is None
     assert normalize_currency("dollars") is None
+
+
+@pytest.mark.parametrize("raw", ["0.125", "0,125"])
+def test_leading_zero_is_never_a_thousands_group(raw) -> None:
+    assert parse_decimal(raw) == Decimal("0.125")
+
+
+@pytest.mark.parametrize(
+    "raw,expected",
+    [
+        ("1.250", (Decimal("1250"), True)),  # 1250 or 1.25
+        ("1,250", (Decimal("1250"), True)),
+        ("12.345", (Decimal("12345"), True)),
+        ("1,234.50", (Decimal("1234.50"), False)),
+        ("1.234.567", (Decimal("1234567"), False)),
+        ("0.125", (Decimal("0.125"), False)),
+        ("25.00", (Decimal("25.00"), False)),
+        (None, (None, False)),
+    ],
+)
+def test_parse_amount_flags_one_group_of_three(raw, expected) -> None:
+    assert parse_amount(raw) == expected
+
+
+@pytest.mark.parametrize(
+    "raw,expected",
+    [
+        ("0.125", (Decimal("0.125"), False)),
+        ("2.500", (Decimal("2.500"), False)),
+        ("12.345", (Decimal("12.345"), False)),  # three-decimal currencies (KWD, BHD, OMR)
+        ("-3.10", (Decimal("-3.10"), False)),
+        ("1234", (Decimal("1234"), False)),
+        ("1,234.50", (Decimal("1234.50"), True)),  # model ignored the plain-decimal format
+        ("about ten", (None, True)),
+        ("", (None, False)),
+        (None, (None, False)),
+    ],
+)
+def test_parse_plain_decimal_reads_llm_format_exactly(raw, expected) -> None:
+    assert parse_plain_decimal(raw) == expected
+
+
+@pytest.mark.parametrize("raw", ["03/04/26", "15/01/26", "26.01.15", "1-2-26"])
+def test_two_digit_year_numeric_dates_are_ambiguous(raw) -> None:
+    assert parse_date(raw) == (None, True)
+
+
+def test_numbers_in_text_keeps_both_readings_of_one_group_of_three() -> None:
+    assert {Decimal("1.250"), Decimal("1250")} <= numbers_in_text("Unit price 1.250")

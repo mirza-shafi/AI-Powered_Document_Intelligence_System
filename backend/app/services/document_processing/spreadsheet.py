@@ -28,6 +28,9 @@ CSV_DELIMITERS = ",;\t|"
 class SheetTable:
     name: str
     rows: list[tuple[int, list[str]]] = field(default_factory=list)  # (row_number, cell values); non-empty rows only
+    # (row_number, column index) of cells stored as numbers in the workbook. Their text is an exact
+    # decimal ("2.125"), so readers must not apply thousands-separator guessing to it.
+    numeric: set[tuple[int, int]] = field(default_factory=set)
     details: dict = field(default_factory=dict)
 
 
@@ -65,12 +68,18 @@ class _RowBudget:
 def _collect(name: str, rows: Iterable[tuple[int, Iterable[object]]], budget: _RowBudget) -> SheetTable:
     table = SheetTable(name=name)
     for number, raw in rows:
-        cells = [cell_to_str(v) for v in raw]
+        values = list(raw)
+        cells = [cell_to_str(v) for v in values]
         while cells and cells[-1] == "":
             cells.pop()
         if any(cells):
             budget.take()
             table.rows.append((number, cells))
+            table.numeric.update(
+                (number, i)
+                for i, v in enumerate(values[: len(cells)])
+                if isinstance(v, int | float | Decimal) and not isinstance(v, bool)
+            )
     return table
 
 

@@ -13,13 +13,14 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
+from decimal import Decimal, InvalidOperation
 
 from app.services.document_processing.spreadsheet import SheetTable
 from app.services.extraction.normalize import (
     normalize_currency,
     normalize_invoice_number,
+    parse_amount,
     parse_date,
-    parse_decimal,
 )
 from app.services.extraction.schemas import Evidence, ExtractedInvoice, LineItem
 
@@ -115,6 +116,21 @@ def _cell(cells: list[str], columns: dict[str, int], name: str) -> str | None:
     return value or None
 
 
+def _number(
+    cells: list[str], columns: dict[str, int], name: str, numeric: set[tuple[int, int]], row: int
+) -> tuple[Decimal | None, bool]:
+    """(value, ambiguous). Cells stored as numbers are exact; text cells go through parse_amount."""
+    raw = _cell(cells, columns, name)
+    if raw is None:
+        return None, False
+    if (row, columns[name]) in numeric:
+        try:
+            return Decimal(raw), False
+        except InvalidOperation:
+            return None, True
+    return parse_amount(raw)
+
+
 def map_sheet(table: SheetTable) -> MappingResult:
     header_row, columns = _find_header(table)
     result = MappingResult(sheet=table.name, mapped=False, columns=columns, header_row=header_row)
@@ -162,14 +178,21 @@ def map_sheet(table: SheetTable) -> MappingResult:
             continue
         inv = current
         inv.row_end = max(inv.row_end or row_number, row_number)
-        _fill_header_fields(inv, cells, columns, table.name, row_number)
+        _fill_header_fields(inv, cells, columns, table.name, row_number, table.numeric)
         if has_line_cols and has_line:
+            numbers = {
+                k: _number(cells, columns, k, table.numeric, row_number)
+                for k in ("quantity", "unit_price", "amount")
+                if k in columns
+            }
+            if any(ambiguous for _, ambiguous in numbers.values()):
+                inv.uncertain_fields.add("line_items")
             inv.line_items.append(
                 LineItem(
                     description=_cell(cells, columns, "description"),
-                    quantity=parse_decimal(_cell(cells, columns, "quantity")),
-                    unit_price=parse_decimal(_cell(cells, columns, "unit_price")),
-                    amount=parse_decimal(_cell(cells, columns, "amount")),
+                    quantity=numbers.get("quantity", (None, False))[0],
+                    unit_price=numbers.get("unit_price", (None, False))[0],
+                    amount=numbers.get("amount", (None, False))[0],
                     source_sheet=table.name,
                     source_row=row_number,
                 )
@@ -177,7 +200,14 @@ def map_sheet(table: SheetTable) -> MappingResult:
     return result
 
 
-def _fill_header_fields(inv: ExtractedInvoice, cells: list[str], columns: dict[str, int], sheet: str, row: int) -> None:
+def _fill_header_fields(
+    inv: ExtractedInvoice,
+    cells: list[str],
+    columns: dict[str, int],
+    sheet: str,
+    row: int,
+    numeric: set[tuple[int, int]],
+) -> None:
     for name in INVOICE_COLUMNS:
         raw = _cell(cells, columns, name)
         if raw is None:
@@ -194,8 +224,8 @@ def _fill_header_fields(inv: ExtractedInvoice, cells: list[str], columns: dict[s
                 inv.uncertain_fields.add("invoice_date")  # repeated rows disagree
             continue
         if name in ("subtotal", "tax", "total"):
-            value = parse_decimal(raw)
-            if value is None:
+            value, ambiguous = _number(cells, columns, name, numeric, row)
+            if value is None or ambiguous:
                 inv.uncertain_fields.add(name)
         elif name == "currency":
             value = normalize_currency(raw)
