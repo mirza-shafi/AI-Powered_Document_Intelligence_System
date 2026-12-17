@@ -267,10 +267,12 @@ scikit-learn==1.10.0 ; python_full_version >= '3.12'
     # via sentence-transformers
 scipy==1.17.1 ; python_full_version < '3.12'
     # via
+    #   -r requirements.in
     #   scikit-learn
     #   sentence-transformers
 scipy==1.18.1 ; python_full_version >= '3.12'
     # via
+    #   -r requirements.in
     #   scikit-learn
     #   sentence-transformers
 sentence-transformers==6.3.0

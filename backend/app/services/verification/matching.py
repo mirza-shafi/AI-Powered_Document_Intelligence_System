@@ -22,6 +22,7 @@ from decimal import Decimal
 
 import numpy as np
 from rapidfuzz import fuzz, process
+from scipy.optimize import linear_sum_assignment
 
 FIELDS_COMPARED = (
     "invoice_number",
@@ -214,13 +215,18 @@ def match(left: Sequence[Side], right: Sequence[Side], cfg: MatchConfig) -> list
     comps = score_matrix(left_u, right_u, cfg)
     score = comps["score"]
     eps = 1e-6  # float weights: 0.5 + 0.2 + 0.1 + 0.2 must still reach a 1.0 threshold
-    candidates = np.argwhere(score >= cfg.review_threshold - eps) if score.size else np.empty((0, 2), dtype=int)
-    order = sorted(((-float(score[i, j]), int(i), int(j)) for i, j in candidates))
+    # Optimal one-to-one assignment: the pairing with the highest total score among pairs that reach the
+    # review threshold. Greedy best-first can pair A1-B1 (0.9) and leave A2 and B2 unmatched when A1-B2 (0.85)
+    # plus A2-B1 (0.85) is the better overall answer.
+    pairs: list[tuple[float, int, int]] = []
+    if score.size:
+        eligible = score >= cfg.review_threshold - eps
+        weights = np.where(eligible, score, 0.0)
+        rows, cols = linear_sum_assignment(weights, maximize=True)
+        pairs = sorted((-float(score[i, j]), int(i), int(j)) for i, j in zip(rows, cols, strict=True) if eligible[i, j])
     used_l: set[int] = set()
     used_r: set[int] = set()
-    for neg, i, j in order:
-        if i in used_l or j in used_r:
-            continue
+    for neg, i, j in pairs:
         used_l.add(i)
         used_r.add(j)
         s = round(-neg, 4)

@@ -103,6 +103,16 @@ def test_one_to_one_assignment_prefers_best_pair():
     assert pairs == {("a1", "b1"), ("a2", "b2")}
 
 
+def test_assignment_maximises_total_score_not_the_single_best_pair():
+    # a1-b1 is the best single pair (1.0), but taking it leaves a2 and b2 with nothing (a2-b2 is 0.5).
+    # a1-b2 (0.7) plus a2-b1 (0.7) reviews both invoices instead of leaving two unmatched.
+    left = [inv("a1"), inv("a2", supplier="blue harbor logistics", day=5)]
+    right = [inv("b1"), inv("b2", day=25, total="999.00")]
+    results = by_outcome(match(left, right, CFG))
+    assert sorted((r.left, r.right) for r in results["needs_review"]) == [("a1", "b2"), ("a2", "b1")]
+    assert "unmatched_left" not in results and "unmatched_right" not in results
+
+
 def test_one_right_invoice_cannot_match_twice():
     left = [inv("a1"), inv("a2", supplier="other supplier", day=1)]
     results = by_outcome(match(left, [inv("b")], CFG))

@@ -273,7 +273,7 @@ Index: [ADR-001](#adr-001-python-fastapi-backend) · [002](#adr-002-groq-free-ti
 ## ADR-035 Cross-verification scoring and one-to-one assignment
 
 - **Context.** The brief fixes the weights (invoice number 0.5, supplier 0.2, date 0.1, total 0.2) and asks for an auto-match threshold and a review band.
-- **Choice.** Every left/right pair gets a score from four components, computed as numpy matrices: normalized invoice number equal (0 or 1), supplier `token_sort_ratio` from rapidfuzz divided by 100, date within `VERIFY_DATE_WINDOW_DAYS`, total within `VALIDATION_ROUNDING_TOLERANCE` compared as exact scaled integers (0 when currencies differ). Pairs at or above the review threshold are assigned greedily, highest score first, each invoice used once. At or above the auto threshold the result is `matched`, otherwise `needs_review`. A `matched` pair that still differs on a key field (number, date, supplier, total, currency) is flagged for review. Left-over invoices are `unmatched_left` / `unmatched_right`.
+- **Choice.** Every left/right pair gets a score from four components, computed as numpy matrices: normalized invoice number equal (0 or 1), supplier `token_sort_ratio` from rapidfuzz divided by 100, date within `VERIFY_DATE_WINDOW_DAYS`, total within `VALIDATION_ROUNDING_TOLERANCE` compared as exact scaled integers (0 when currencies differ). Pairs at or above the review threshold are assigned greedily, highest score first, each invoice used once (replaced by an optimal assignment in ADR-068). At or above the auto threshold the result is `matched`, otherwise `needs_review`. A `matched` pair that still differs on a key field (number, date, supplier, total, currency) is flagged for review. Left-over invoices are `unmatched_left` / `unmatched_right`.
 - **Alternatives.** Optimal assignment (Hungarian algorithm): better on paper, but with the number weight at 0.5 real ties are rare, and greedy order is easier to explain in a review. A blocking index on invoice number: faster at scale, but it would drop pairs whose number was misread, which are exactly the ones a reviewer needs.
 - **Trade-off.** The full matrix is O(left x right) memory, bounded by `VERIFY_MAX_INVOICES_PER_SIDE` (default 2,000; over it returns 422 `TOO_MANY_INVOICES`). A 1,500 x 1,500 run took 0.93 s in the unit test (`--durations`); the test fails above 20 s.
 - **Verification.** Verified by 14 unit tests (weights, thresholds, tolerance, currency conflict, greedy order, duplicates, size) and e2e tests through the API. Live run: 1 matched at score 1.0 and 1 unmatched ledger row.
@@ -520,6 +520,13 @@ Index: [ADR-001](#adr-001-python-fastapi-backend) · [002](#adr-002-groq-free-ti
 - **Not done.** All tables of a workbook are still held in memory until the invoice stage (DP-7, second part); page text for boundary detection is still loaded at once (DP-10).
 - **Trade-off.** XLSX parsing reads the file twice. Some digital pages with large decorative images and little text are now OCRed.
 - **Verification.** Unit tests: cell limit, malformed sheet XML gives `CORRUPT_FILE`, uncached formula counted and turned into a review reason, hybrid heuristic case. The page cleanup on unexpected errors was checked by reading the code only.
+
+## ADR-068 Optimal one-to-one matching; EXIF orientation
+
+- **Context.** Audit findings EXT-8 and DP-9. Greedy best-first matching could take the single best pair and leave two invoices unmatched when two slightly lower pairs covered both. Phone photos with an EXIF rotation tag were OCRed as stored (sideways).
+- **Choice.** `scipy.optimize.linear_sum_assignment` (maximise) on the score matrix, with pairs below the review threshold given weight 0 and dropped afterwards. `scipy` was already installed through scikit-learn; it is now listed in `requirements.in` (the lock only gained "via requirements.in" comments; no version changed). Images are passed through `ImageOps.exif_transpose` before OCR.
+- **Trade-off.** Optimal total score can pair an invoice with its second-best candidate; those pairs are below the auto-match threshold in the test case and go to review.
+- **Verification.** Unit tests: a case where greedy leaves two invoices unmatched (fails on the old code, passes now) and an EXIF orientation-6 photo reaching OCR upright (fails without the fix). The existing 14 matching tests and the verification e2e tests still pass.
 
 ## Assumptions
 

@@ -8,7 +8,7 @@ from pathlib import Path
 
 import cv2
 import numpy as np
-from PIL import Image, ImageSequence, UnidentifiedImageError
+from PIL import Image, ImageOps, ImageSequence, UnidentifiedImageError
 
 from app.services.document_processing.errors import ErrorCode, ProcessingError
 from app.services.document_processing.ocr import OcrEngine, OcrError
@@ -43,7 +43,8 @@ def iter_image_pages(path: Path, engine: OcrEngine, *, max_pixels: int, max_fram
             result = PageResult(page_number=index + 1, method="ocr")
             try:
                 frame.load()
-                arr = np.asarray(frame.convert("L"))
+                # Phone photos store rotation as an EXIF tag, not in the pixels; turn the page upright first.
+                arr = np.asarray(ImageOps.exif_transpose(frame).convert("L"))
             except (OSError, ValueError, Image.DecompressionBombError) as exc:
                 if index == 0:
                     raise ProcessingError(ErrorCode.CORRUPT_FILE, "Image is corrupt or truncated") from exc

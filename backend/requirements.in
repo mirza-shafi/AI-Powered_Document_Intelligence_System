@@ -20,6 +20,8 @@ charset-normalizer==3.5.3
 pillow==13.0.0
 opencv-python-headless==5.1.0.95
 rapidfuzz==3.14.7
+# Optimal one-to-one assignment in cross-verification (already installed through scikit-learn).
+scipy>=1.17,<2
 rapidocr==3.10.1
 onnxruntime==1.32.0
 sentence-transformers==6.3.0

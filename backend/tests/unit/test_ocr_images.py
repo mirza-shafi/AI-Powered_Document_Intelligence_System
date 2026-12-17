@@ -106,3 +106,32 @@ def test_upscale_never_exceeds_the_pixel_budget() -> None:
     gray = np.full((1000, 1000), 255, dtype=np.uint8)  # 1 MP at 70 DPI would be upscaled ~2.9x
     out, info = preprocess(gray, dpi=70, max_pixels=4_000_000)
     assert out.shape[0] * out.shape[1] <= 4_000_000 * 1.01 and info.scale == pytest.approx(2.0, abs=0.01)
+
+
+def test_exif_orientation_is_applied_before_ocr(tmp_path: Path) -> None:
+    from app.services.document_processing.ocr import OcrEngine, OcrResult
+
+    class Shapes(OcrEngine):
+        name = "shapes"
+
+        def __init__(self) -> None:
+            self.seen: list[tuple[int, int]] = []
+
+        def recognize(self, image: bytes) -> OcrResult:  # pragma: no cover - not used here
+            raise AssertionError
+
+        def recognize_array(self, arr) -> OcrResult:
+            self.seen.append(arr.shape[:2])
+            return OcrResult(lines=[], engine=self.name)
+
+    # A portrait page photographed sideways: pixels stored landscape (rotated 90 degrees counter-clockwise),
+    # EXIF orientation 6 tells viewers to turn it clockwise.
+    upright = Image.new("RGB", (600, 900), "white")
+    exif = Image.Exif()
+    exif[0x0112] = 6
+    path = tmp_path / "sideways.jpg"
+    upright.rotate(90, expand=True).save(path, quality=90, exif=exif)
+    engine = Shapes()
+    list(iter_image_pages(path, engine, max_pixels=MAX_PIXELS, max_frames=10))
+    height, width = engine.seen[0]
+    assert height > width  # OCR received the upright (portrait) page
