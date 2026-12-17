@@ -157,7 +157,9 @@ export function Table({
   ...props
 }: React.ComponentProps<"table"> & { caption?: string; bordered?: boolean }) {
   return (
-    <div className={cn("overflow-x-auto", bordered && "rounded-lg border bg-card")}>
+    // `relative` keeps absolutely positioned children (sr-only header labels) inside the scroll box,
+    // otherwise they widen the page on narrow screens.
+    <div className={cn("relative overflow-x-auto", bordered && "rounded-lg border bg-card")}>
       <table className={cn("w-full border-collapse text-[13px]", className)} {...props}>
         {caption && <caption className="sr-only">{caption}</caption>}
         {children}

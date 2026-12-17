@@ -22,7 +22,7 @@ import {
 import { Field, Input, SearchInput, Select } from "@/components/ui/form";
 import { FILE_TYPES, STATUSES } from "@/components/views/documents-list";
 import { useApi } from "@/hooks/use-api";
-import { pageParam, useUrlParams } from "@/hooks/use-url-params";
+import { pageParam, useOptimisticParam, useUrlParams } from "@/hooks/use-url-params";
 import { qs, type InvoiceSearchItem, type Page, type SemanticSearchOut, type TextHit } from "@/lib/api/client";
 import { formatAmount, sourceRef } from "@/lib/format";
 
@@ -31,7 +31,7 @@ const INVOICE_PAGE_SIZE = 25;
 
 export function SearchView() {
   const [params, setParams] = useUrlParams();
-  const tab = params.get("tab") ?? "text";
+  const [tab, setTab] = useOptimisticParam(params.get("tab") ?? "text");
   return (
     <div className="mx-auto max-w-[1400px]">
       <PageHeader
@@ -43,7 +43,10 @@ export function SearchView() {
           label="Search mode"
           value={tab}
           // Each mode keeps its own query parameters; switching resets the page.
-          onChange={(t) => setParams({ tab: t === "text" ? null : t, page: null })}
+          onChange={(t) => {
+            setTab(t);
+            setParams({ tab: t === "text" ? null : t, page: null });
+          }}
           tabs={[
             { id: "text", label: "Keyword", content: <TextSearch /> },
             { id: "invoices", label: "Invoice fields", content: <InvoiceSearch /> },

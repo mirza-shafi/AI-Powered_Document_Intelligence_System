@@ -42,7 +42,7 @@ import {
   Tr,
 } from "@/components/ui/data";
 import { useApi } from "@/hooks/use-api";
-import { useUrlParams } from "@/hooks/use-url-params";
+import { useOptimisticParam, useUrlParams } from "@/hooks/use-url-params";
 import type { DocumentDetail, HistoryEvent, InvoiceOut, Page, PageText } from "@/lib/api/client";
 import { formatAmount, formatBytes, formatDate, formatDateTime, formatShortDate, humanize, sourceRef } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -63,8 +63,8 @@ const FIELD_ROWS: { key: keyof InvoiceOut; label: string; amount?: boolean }[] =
 export function DocumentDetailView() {
   const { id } = useParams<{ id: string }>();
   const [params, setParams] = useUrlParams();
-  const tab = params.get("tab") ?? "data";
-  const viewerPage = Math.max(1, Number(params.get("page") ?? "1") || 1);
+  const [tab, setTab] = useOptimisticParam(params.get("tab") ?? "data");
+  const [viewerPage, setViewerPage] = useOptimisticParam(Math.max(1, Number(params.get("page") ?? "1") || 1));
   const doc = useApi<DocumentDetail>(`/api/v1/documents/${id}`, {
     pollMs: 2000,
     keepPolling: (d) => ACTIVE_STATUSES.has(d.status),
@@ -93,7 +93,10 @@ export function DocumentDetailView() {
   if (!doc.data) return <DetailSkeleton />;
   const d = doc.data;
   const active = ACTIVE_STATUSES.has(d.status);
-  const goToPage = (p: number) => setParams({ page: p > 1 ? String(p) : null });
+  const goToPage = (p: number) => {
+    setViewerPage(p);
+    setParams({ page: p > 1 ? String(p) : null });
+  };
 
   return (
     <div className="mx-auto max-w-[1800px]">
@@ -185,7 +188,10 @@ export function DocumentDetailView() {
           <Tabs
             label="Extracted information"
             value={tab}
-            onChange={(t) => setParams({ tab: t === "data" ? null : t, hpage: null })}
+            onChange={(t) => {
+              setTab(t);
+              setParams({ tab: t === "data" ? null : t, hpage: null });
+            }}
             tabs={[
               {
                 id: "data",

@@ -1,7 +1,7 @@
 "use client";
 
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useCallback } from "react";
+import { useCallback, useState } from "react";
 
 /**
  * Filter, page and selection state lives in the URL so views can be linked and the back button works.
@@ -29,4 +29,18 @@ export function useUrlParams(): [URLSearchParams, (updates: Record<string, strin
 export function pageParam(params: URLSearchParams): number {
   const n = Number(params.get("page") ?? "1");
   return Number.isInteger(n) && n > 0 ? n : 1;
+}
+
+/**
+ * A URL-backed value that updates on screen immediately, before the router has replaced the URL.
+ * When the URL changes for another reason (back/forward), the local value follows it.
+ */
+export function useOptimisticParam<T>(urlValue: T): [T, (v: T) => void] {
+  const [local, setLocal] = useState(urlValue);
+  const [seen, setSeen] = useState(urlValue);
+  if (seen !== urlValue) {
+    setSeen(urlValue);
+    setLocal(urlValue);
+  }
+  return [local, setLocal];
 }

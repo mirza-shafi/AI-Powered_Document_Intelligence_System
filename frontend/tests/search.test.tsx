@@ -140,4 +140,15 @@ describe("search flow", () => {
       { scroll: false },
     );
   });
+
+  it("clears the keyword query from the URL with the clear button", async () => {
+    nav.params = new URLSearchParams("q=freight");
+    stubFetch([{ match: /\/api\/v1\/search\/text/, body: { items: [], total: 0, page: 1, page_size: 20 } }]);
+    const user = userEvent.setup();
+    render(<SearchView />);
+    await screen.findByText("No matches");
+    await user.click(screen.getByRole("button", { name: "Clear search" }));
+    expect(nav.replace).toHaveBeenLastCalledWith("/search", { scroll: false });
+    expect(screen.getByLabelText("Words or phrase")).toHaveValue("");
+  });
 });

@@ -17,12 +17,12 @@ function Brand() {
     <div className="flex h-16 shrink-0 items-center gap-3 border-b border-sidebar-border px-5">
       <span
         aria-hidden="true"
-        className="flex size-8 shrink-0 items-center justify-center rounded-md border border-sidebar-border text-[13px] font-semibold text-white"
+        className="flex size-8 shrink-0 items-center justify-center rounded-md border border-sidebar-border text-[13px] font-semibold text-sidebar-active-text"
       >
         C
       </span>
       <div className="min-w-0 leading-tight">
-        <p className="truncate text-sm font-semibold text-white">Cottage</p>
+        <p className="truncate text-sm font-semibold text-sidebar-active-text">Cottage</p>
         <p className="truncate text-xs text-sidebar-muted">Document Intelligence</p>
       </div>
     </div>
@@ -140,7 +140,7 @@ export function MobileSidebar() {
             <Brand />
             <Dialog.Close
               aria-label="Close navigation"
-              className="absolute top-1/2 right-3 flex size-8 -translate-y-1/2 cursor-pointer items-center justify-center rounded-md text-sidebar-text hover:bg-sidebar-hover hover:text-white"
+              className="absolute top-1/2 right-3 flex size-8 -translate-y-1/2 cursor-pointer items-center justify-center rounded-md text-sidebar-text hover:bg-sidebar-hover hover:text-sidebar-active-text"
             >
               <X className="size-[18px]" aria-hidden="true" />
             </Dialog.Close>

@@ -140,7 +140,7 @@ export function IconButton({
       </TooltipPrimitive.Trigger>
       <TooltipPrimitive.Portal>
         <TooltipPrimitive.Positioner sideOffset={6} side={side} className="z-50">
-          <TooltipPrimitive.Popup className="rounded-md bg-brand-primary px-2 py-1 text-xs font-medium text-white transition-opacity duration-150 data-ending-style:opacity-0 data-starting-style:opacity-0">
+          <TooltipPrimitive.Popup className="rounded-md bg-brand-primary px-2 py-1 text-xs font-medium text-button-primary-text transition-opacity duration-150 data-ending-style:opacity-0 data-starting-style:opacity-0">
             {label}
           </TooltipPrimitive.Popup>
         </TooltipPrimitive.Positioner>

@@ -21,7 +21,7 @@ const buttonVariants = cva(
         ghost:
           "border-transparent bg-transparent text-secondary-foreground hover:bg-button-secondary-hover hover:text-foreground active:bg-disabled disabled:text-disabled-foreground aria-expanded:bg-button-secondary-hover",
         danger:
-          "border-transparent bg-error text-white hover:bg-error-foreground active:bg-error-foreground disabled:bg-disabled disabled:text-disabled-foreground",
+          "border-transparent bg-error text-button-primary-text hover:bg-error-foreground active:bg-error-foreground disabled:bg-disabled disabled:text-disabled-foreground",
         link: "h-auto border-transparent px-0 text-button-primary underline-offset-4 hover:underline",
       },
       size: {

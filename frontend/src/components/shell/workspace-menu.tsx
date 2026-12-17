@@ -37,7 +37,7 @@ export function WorkspaceMenu() {
         className={cn(buttonVariants({ variant: "ghost" }), "h-10 gap-2 px-2")}
         aria-label="Workspace menu"
       >
-        <span className="flex size-8 items-center justify-center rounded-full bg-brand-primary text-white">
+        <span className="flex size-8 items-center justify-center rounded-full bg-brand-primary text-button-primary-text">
           <Building2 className="size-4" aria-hidden="true" />
         </span>
         <span className="hidden text-left leading-tight md:block">

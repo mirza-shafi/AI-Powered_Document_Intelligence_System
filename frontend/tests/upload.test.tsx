@@ -106,4 +106,41 @@ describe("upload flow", () => {
     expect(screen.queryByText("a.pdf")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Upload 1 file/ })).toBeEnabled();
   });
+
+  it("never sends unsupported files and skips a file selected twice", async () => {
+    const upload = vi.fn<(files: File[]) => Promise<UploadResponse>>(async () => ({ accepted: 0, rejected: 0, items: [] }));
+    stubFetch([]);
+    const user = userEvent.setup();
+    render(<UploadView upload={upload} />);
+    const input = screen.getByLabelText("Choose files to upload");
+    const notes = new File(["plain text"], "notes.txt", { type: "text/plain" });
+    const a = pdf("a.pdf");
+    // userEvent.upload honours the accept attribute, so bypass it for the unsupported file.
+    await userEvent.setup({ applyAccept: false }).upload(input, [a, notes]);
+    // Picking the same file again (same name, size and modified time) is skipped.
+    await user.upload(input, [a]);
+
+    expect(screen.getByText(/already selected and skipped/)).toBeInTheDocument();
+    expect(screen.getByText("Unsupported file type, will not be sent")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Upload 1 file" }));
+    expect(upload.mock.calls[0][0].map((f: File) => f.name)).toEqual(["a.pdf"]);
+  });
+
+  it("keeps the selection and offers a retry when the network fails", async () => {
+    stubFetch([]);
+    const upload = vi
+      .fn()
+      .mockRejectedValueOnce(new ApiError(0, "NETWORK_ERROR", "The API could not be reached."))
+      .mockResolvedValueOnce({ accepted: 0, rejected: 0, items: [] });
+    const user = userEvent.setup();
+    render(<UploadView upload={upload} />);
+    await user.upload(screen.getByLabelText("Choose files to upload"), [pdf()]);
+    await user.click(screen.getByRole("button", { name: "Upload 1 file" }));
+
+    expect(await screen.findByText("The API could not be reached.")).toBeInTheDocument();
+    expect(screen.getByText("invoice-a.pdf")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Retry upload" }));
+    expect(upload).toHaveBeenCalledTimes(2);
+    expect(upload.mock.calls[1][0][0].name).toBe("invoice-a.pdf");
+  });
 });
