@@ -160,6 +160,15 @@ npm test              # upload, correction and search flows (Vitest, jsdom; API 
 
 The frontend tests run without the backend. They stub `fetch` and check what the UI sends and shows.
 
+Browser interaction check against the running stack (Playwright is not a project dependency; install it in a scratch folder). It uploads three synthetic files, runs one verification and saves then reverts one correction, so run it on a local database only:
+
+```bash
+mkdir -p /tmp/uicheck && (cd /tmp/uicheck && npm i playwright && npx playwright install chromium)
+NODE_PATH=/tmp/uicheck/node_modules node scripts/ui_interaction_check.js datasets/generated
+```
+
+Every control and its status: [docs/frontend-interaction-audit.md](docs/frontend-interaction-audit.md).
+
 Evaluation-code tests (scoring formulas and the dataset generator) live in `scripts/tests/`, which is not part of the image, so mount it:
 
 ```bash
@@ -214,7 +223,7 @@ Latest results (2026-12-14): field accuracy 0.9975, line-item F1 1.0, validation
 |---|---|
 | Compose stack, health and readiness, JSON logs, error schema | Working, tested |
 | Database schema (11 tables), migration, full-text and vector indexes | Working, tested (including downgrade) |
-| Frontend: 9 pages on live API data, generated API types | Working; lint, type check, build and flow tests pass. Checked in a headless Chromium against the live stack (see [docs/test_results.md](docs/test_results.md)) |
+| Frontend: Cottage navy and orange design, collapsible sidebar, 9 pages plus a user guide on live API data, generated API types | Working; lint, type check, build and flow tests pass. `scripts/ui_interaction_check.js` passed 25 of 25 checks against the live stack (see [docs/test_results.md](docs/test_results.md) and [docs/frontend-interaction-audit.md](docs/frontend-interaction-audit.md)) |
 | Upload (multi-file) with validation and storage (extension, MIME, magic bytes, size, safe paths, SHA-256) | Working, tested |
 | Text extraction: digital PDF, per-page OCR decision, image preprocessing + RapidOCR, multi-frame TIFF, XLSX/XLS/CSV | Working, tested |
 | Invoice boundaries, Groq structured extraction, grounding, cache, spreadsheet column mapping | Working, tested (including real Groq calls) |
@@ -238,7 +247,9 @@ Requirement-by-requirement status: [docs/traceability.md](docs/traceability.md).
 - OCR is the slow step: about 4.9 s per scanned page on this machine (128 scanned pages took 621 s of the 1,000-page run).
 - The Groq token-window state is kept per job and per worker process, so parallel jobs still get some 429s (10 in the evaluation run, all recovered).
 - Linux amd64 is only checked by building the backend image and running its unit tests under emulation; the full stack has not run on an amd64 host.
-- The UI was checked in a headless Chromium (pages, uploads, previews, review, verification, search, three screen widths), not by a person; no screen-reader or cross-browser testing.
+- The UI was checked in a headless Chromium (every page, uploads, viewer controls, review, verification, search, six screen widths), not by a person; no screen-reader or cross-browser testing.
+- The API has no delete, job cancel, sorting or date-range filters, so the UI does not offer them. Notifications are built from processing history, and their read state is kept per browser.
+- A few colours in the required Cottage palette are just under the WCAG AA contrast ratio (white on the primary orange is 4.45:1); see ADR-050.
 - Progress is polled (every 1.5 to 2 seconds while work is running), not pushed.
 - Cross-verification holds both sides in memory; each side is limited to 2,000 invoices by default.
 - After an API restart the embedding model loads in the background (about 28 s here); semantic queries in that window wait for it.

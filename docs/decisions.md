@@ -367,6 +367,42 @@ Index: [ADR-001](#adr-001-python-fastapi-backend) · [002](#adr-002-groq-free-ti
 - **Alternatives.** Fail every repaired file (throws away recoverable pages of a long document); ignore it (the reviewer doesn't know why data is missing).
 - **Verification.** Verified: unit test (`pdf_was_repaired` on a whole and a truncated file) and e2e test (status `requires_review`, the reason in `error_message`, `repaired_file` in the history). Not re-run through the evaluation.
 
+## ADR-050 Navy and orange palette for the Cottage redesign
+
+- **Context.** The redesign brief gives an exact navy and orange token set for Cottage Home Care Services. CLAUDE.md asks for "one restrained blue accent". The rules say the phase prompt wins on that phase's scope, so the brief's palette is used and the conflict is reported.
+- **Choice.** All colours are CSS variables in `globals.css`, mapped to Tailwind utilities through `@theme inline`. Components use only those utilities (no hex values, no `text-white`). The dark theme was removed because the brief defines no dark tokens. Font: Inter through `next/font`.
+- **Alternatives.** Keep the blue accent (ignores the brief); adjust the brief's colours for contrast (changes values the brief fixes).
+- **Trade-off.** Some required pairs are just under WCAG AA 4.5:1: white on `#BF5B0B` 4.45:1, orange text on white 4.45:1, `#64748B` on `#F5F7FA` 4.43:1. The input border `#CBD5E1` is 1.48:1 against white. Kept as specified and listed as a limitation.
+- **Verification.** Verified: grep for hex colours and `text-white`/`bg-white`/`text-black` outside `globals.css` returns 0; contrast ratios computed with the WCAG formula.
+
+## ADR-051 Document viewer uses the browser's PDF viewer
+
+- **Context.** The brief asks for page, zoom, fit and full-screen controls. pdf.js would add a large dependency and a worker file.
+- **Choice.** An `<iframe>` with URL fragments (`#page=N&zoom=Z`, `view=FitH`, `view=Fit`) drives the browser's built-in viewer; images use CSS zoom; TIFF and spreadsheets show the extracted page text.
+- **Alternatives.** pdf.js (full control, more weight and upkeep); open the file in a new tab only (no in-page controls).
+- **Trade-off.** Fragment support varies by browser and was not checked browser by browser. The iframe is reloaded on each change.
+- **Verification.** Partly verified: the browser check confirms the frame URL for every control. Rendering and the visual zoom were not checked headless; Full screen was not tested.
+
+## ADR-052 Notifications derived from processing history
+
+- **Context.** The brief asks for a notification menu, with no fake notifications. The API has no notification endpoint.
+- **Choice.** The menu lists real `job_completed`, `job_requires_review` and `job_failed` events from `GET /history`, polled every 30 s. Read state is kept in this browser's `localStorage`, and the panel says so.
+- **Alternatives.** A notifications table and endpoint (backend change outside the redesign); hide the menu (the brief asks for it).
+- **Verification.** Verified: browser check (4 unread, mark all read clears the badge).
+
+## ADR-053 Workspace menu instead of a profile menu
+
+- **Context.** Authentication is out of scope by rule, so there is no user to show.
+- **Choice.** A "Cottage workspace" menu that states sign-in is not configured, shows live `/ready` checks, and links to the user guide and the API reference. No invented user name, avatar or sign-out.
+- **Verification.** Verified: browser check (readiness shown, guide link works).
+
+## ADR-054 Tabs and viewer page follow the URL, updated optimistically
+
+- **Context.** Tab and page live in URL parameters so Back and shared links work. A `router.replace` takes 120 to 260 ms in this app, so the selected tab lagged behind the click.
+- **Choice.** `useOptimisticParam` shows the clicked value at once and follows the URL when it changes from elsewhere (Back, links).
+- **Alternatives.** Local state only (loses deep links); wait for the URL (visible lag).
+- **Verification.** Verified: browser check of all five detail tabs and the search tabs.
+
 ## Assumptions
 
 Agreed in the Phase 1 review.
@@ -437,3 +473,13 @@ Agreed in the Phase 1 review.
 - **Final audit generated from the traceability table.** `final_audit.md` has the columns the rules ask for and is generated from `traceability.md`, so the two cannot disagree. The open items are written by hand.
 - **Draft corrections before commit.** The README said the evaluation uses about 40 Groq requests; the recorded run used 51. A draft test record gave a Groq request count for the browser check that was not measured; it was removed.
 - **Scope kept.** No new features. Statuses changed only where a test or command was observed in the wrap-up.
+
+## Frontend redesign process notes (2026-12-17)
+
+- **Conflicts with CLAUDE.md, reported.** (1) Palette: the brief's navy and orange against "one restrained blue accent" (ADR-050). (2) The brief asked for all phases without stopping; the redesign was treated as one phase and reported at the end. (3) The brief asked for broad frontend tests; CLAUDE.md limits frontend unit tests to upload, correction and search. Unit tests stayed within that limit; the other pages are covered by the browser check script.
+- **Inputs not found.** The brief names `docs/assessment.pdf`; the assessment is `../Ai_Engineer_Task.pdf` outside the repo and was read there. The IDLC screenshots mentioned in the brief were not provided. No Cottage logo file was provided, so the sidebar uses a text mark.
+- **Bugs found and fixed.** A screen-reader-only label in a table header escaped the table's scroll box and widened `/documents` by 43 px at 390 px (fixed with `relative` on the table wrapper). Queued jobs showed a moving bar that implied progress; they now say "Waiting in queue".
+- **Browser check moved into the repo.** `scripts/ui_interaction_check.js` replaces the one-off wrap-up check. Playwright is not added to `package.json`; the script header says how to install it. It writes to the local database (synthetic files only), as listed in its header.
+- **Docker incident.** `docker compose up -d --build frontend` also tried to recreate the `migrate` service, hit a stale container name, and left backend and worker stopped. Recovered with `docker compose up -d --no-deps backend worker` after `migrate` exited 0; stats were unchanged. Afterwards only `docker compose build frontend && docker compose up -d --no-deps frontend` was used.
+- **Scope kept.** No backend changes. Features the API does not support (delete, job cancel, sorting, date filters, sign-in) are left out and listed in `frontend-interaction-audit.md`.
+

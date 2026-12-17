@@ -1,6 +1,99 @@
 # Test results
 
-Raw output of commands run during Phases 1 to 5 and the final wrap-up on 2026-12-14 (macOS arm64 host, Docker Desktop Linux arm64 VM). The newest phase comes first; earlier records follow unchanged. Output is pasted as captured; ANSI colour codes were stripped, and long outputs are trimmed where marked. Mocked (`unit`) and real-service (`e2e`) results are reported separately.
+Raw output of commands run during Phases 1 to 5 and the final wrap-up on 2026-12-14, and the frontend redesign on 2026-12-17 (macOS arm64 host, Docker Desktop Linux arm64 VM). The newest phase comes first; earlier records follow unchanged. Output is pasted as captured; ANSI colour codes were stripped, and long outputs are trimmed where marked. Mocked (`unit`) and real-service (`e2e`) results are reported separately.
+
+## Frontend redesign (2026-12-17)
+
+Checks after the Cottage navy and orange redesign. macOS arm64 host, Node 25.2.0, Docker Desktop. Only the frontend changed. Output pasted as captured; long output trimmed where marked.
+
+### Summary
+
+| Check | Result |
+|---|---|
+| `npm run lint` | no problems reported |
+| `npm run typecheck` | passes |
+| `npm test` | 3 files, 15 passed (12 before, plus 3 new: unsupported and duplicate files, network retry, clear search) |
+| `npm run build` | 13 static pages; `/documents/[id]` partial prerender |
+| `docker compose build frontend && docker compose up -d --no-deps frontend` | built and started |
+| `scripts/ui_interaction_check.js` against the live stack | 25 passed, 0 failed; 0 console errors; 0 HTTP responses ≥ 400 or failed requests |
+| Hex colours or `text-white`/`bg-white`/`text-black` outside `globals.css` | 0 matches |
+| Backend tests | not re-run (no backend change) |
+
+Earlier runs of the browser check during the redesign: first run 18 of 25 (5 script mistakes and 1 real bug, the 43 px overflow at 390 px, fixed); second run 24 of 25 (tab state lagged the URL, fixed with ADR-054).
+
+### Unit tests
+
+```
+ Test Files  3 passed (3)
+      Tests  15 passed (15)
+   Duration  4.28s (transform 731ms, setup 735ms, import 3.50s, tests 3.29s, environment 2.25s)
+```
+
+### Build (trimmed to the route table)
+
+```
+✓ Generating static pages using 7 workers (13/13) in 516ms
+Route (app)
+┌ ○ /
+├ ○ /_not-found
+├ ○ /documents
+├   /documents/[id]
+│ └ ◐ /documents/[id]
+├ ○ /guide
+├ ○ /history
+├ ○ /queue
+├ ○ /review
+├ ○ /search
+├ ○ /upload
+└ ○ /verification
+```
+
+### Browser interaction check
+
+`REUSE=1 node scripts/ui_interaction_check.js datasets/generated` (Playwright from a scratch folder via `NODE_PATH`, cached Chromium via `CHROME_PATH`). `REUSE=1` reused the three synthetic documents uploaded by the first run of the same session.
+
+```
+PASS | Overview: KPI values match /api/v1/stats | Total Documents=4, Pages Processed=12, Total Invoices=13, Invoices Needing Review=2, Active Jobs=0, Failed Jobs=0
+PASS | Overview: Refresh re-requests /stats |
+PASS | Overview: KPI 'Invoices Needing Review' opens /review |
+PASS | Sidebar: collapse animates to 0 width, main grows, state persists after reload | main 1192 -> 1440px
+PASS | Sidebar: every nav item navigates and gets aria-current + breadcrumb | 8 routes
+PASS | Notifications: opens, lists real events, Escape closes, mark-all clears badge | Notifications, 4 unread -> Notifications; 4 rows
+PASS | Workspace menu: shows live readiness; opening it closes notifications |
+PASS | Workspace menu: User guide link navigates |
+PASS | Upload: invalid type flagged and skipped, duplicate skipped, remove + clear all work |
+PASS | Upload: real upload of 3 synthetic files, live status reaches a final state | REUSED documents uploaded in the first run (no new upload)
+PASS | Queue: rows render, details expand, status filter changes URL and request |
+PASS | Documents: search debounces into URL + request; clear and reset work | 2 rows for "april"
+PASS | Documents: row menu -> View details; Back returns to filtered list |
+PASS | Documents: Download original saves the real file | 15906 bytes
+PASS | Details: tabs switch, viewer page/zoom controls drive the PDF frame |
+PASS | Details: source-page button moves the viewer | clicked "p. 1"
+PASS | Review: select invoice, edit + cancel, save a correction and see server revalidation | invoice NW/26/6026 customer edited and reverted
+PASS | Review: Show original opens the viewer at the invoice page |
+PASS | Verification: Run disabled until two docs chosen; real run completes with results | {"matched":2,"needs_review":1,"unmatched_left":1,"unmatched_right":1}
+PASS | Search: keyword via Enter shows highlighted hits; clear empties | 6 matching pages
+PASS | Search: semantic mode returns scored passages | 10 passages, ranked by cosine similarity (sentence-transformers/all-MiniLM-L6-v2)
+PASS | Search: invoice filters apply and reset |
+PASS | History: event filter, details expand |
+PASS | Mobile 390px: drawer opens, Escape + backdrop + link close it, scroll lock, no overflow | scroll lock while open: body overflow hidden
+PASS | Responsive: no horizontal page overflow at 6 widths on 5 pages | 30 page loads
+
+25 passed, 0 failed
+
+CONSOLE ERRORS: 0
+HTTP >=400 / FAILED REQUESTS: 0
+```
+
+The committed copy of the script was run once more the same way: 25 passed, 0 failed, 0 console errors, 0 failed requests.
+
+### Data left by these checks
+
+Synthetic only: three uploaded documents (`vendor_copy_a.pdf`, `april_batch.pdf`, `april_ledger.csv`), the verification runs started by each browser-check run, and correction-history entries on invoice NW/26/6026 (each run saves a customer-name change and reverts it). The API has no delete endpoint, so they remain in the local database.
+
+### Not checked
+
+Rendered PDF pages and the visual zoom in the browser viewer (only the frame URL), Full screen, pagination past one page, screen readers, keyboard-only use, Firefox and Safari.
 
 ## Final wrap-up (2026-12-14)
 
