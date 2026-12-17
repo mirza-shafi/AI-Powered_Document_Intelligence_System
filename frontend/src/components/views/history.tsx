@@ -38,8 +38,8 @@ export function HistoryView() {
         title="Processing History"
         description="Every status change, processing stage and manual correction, newest first."
         actions={
-          <Button loading={history.loading} onClick={history.reload}>
-            {!history.loading && <RefreshCw aria-hidden="true" />} Refresh
+          <Button loading={history.loading} loadingText="Refreshing…" onClick={history.reload}>
+            <RefreshCw aria-hidden="true" /> Refresh
           </Button>
         }
       />

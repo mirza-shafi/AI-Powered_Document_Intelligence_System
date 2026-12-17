@@ -1,15 +1,16 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 
-import { Loading } from "@/components/ui/data";
+import { DashboardSkeleton } from "@/components/ui/skeletons";
 import { DashboardView } from "@/components/views/dashboard";
 
-export const metadata: Metadata = { title: "Overview" };
+// The root page shares the root layout's segment, where the title template does not apply.
+export const metadata: Metadata = { title: { absolute: "Overview | Cottage Document Intelligence" } };
 
 // The view reads URL state on the client, so it renders inside a Suspense boundary.
 export default function Page() {
   return (
-    <Suspense fallback={<Loading />}>
+    <Suspense fallback={<DashboardSkeleton />}>
       <DashboardView />
     </Suspense>
   );

@@ -36,6 +36,7 @@ import {
   Th,
   Tr,
 } from "@/components/ui/data";
+import { DocumentPreviewSkeleton, FieldsSkeleton } from "@/components/ui/skeletons";
 import { Field, Input, Label, SearchInput, Select, Textarea } from "@/components/ui/form";
 import { IconButton } from "@/components/ui/overlay";
 import { useToast } from "@/components/ui/toast";
@@ -143,8 +144,8 @@ function ReviewQueue({ selected, onSelect }: { selected: string | null; onSelect
       flush
       className="xl:sticky xl:top-[88px] xl:self-start"
       actions={
-        <Button size="sm" loading={list.loading} onClick={list.reload}>
-          {!list.loading && <RefreshCw aria-hidden="true" />} Refresh
+        <Button size="sm" loading={list.loading} loadingText="Refreshing…" onClick={list.reload}>
+          <RefreshCw aria-hidden="true" /> Refresh
         </Button>
       }
     >
@@ -248,7 +249,14 @@ export function InvoiceEditor({ invoiceId }: { invoiceId: string }) {
   const invoice = saved ?? fetched.data;
 
   if (fetched.error && !invoice) return <ErrorState error={fetched.error} onRetry={fetched.reload} />;
-  if (!invoice) return <Loading label="Loading invoice" />;
+  if (!invoice) {
+    return (
+      <div role="status" className="rounded-lg border bg-card p-4">
+        <span className="sr-only">Loading invoice…</span>
+        <FieldsSkeleton />
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">
@@ -597,8 +605,8 @@ function InvoiceForm({
       </div>
 
       <div className="flex flex-wrap items-center gap-2 border-t pt-4">
-        <Button type="submit" variant="primary" disabled={!pending} loading={busy}>
-          {busy ? "Saving…" : "Save and revalidate"}
+        <Button type="submit" variant="primary" disabled={!pending} loading={busy} loadingText="Saving and validating…">
+          Save and revalidate
         </Button>
         <Button
           type="button"
@@ -636,7 +644,7 @@ function OriginalPreview({ invoice }: { invoice: InvoiceOut }) {
   const doc = useApi<DocumentDetail>(`/api/v1/documents/${invoice.document_id}`);
   const [page, setPage] = useState(invoice.page_start ?? 1);
   if (doc.error) return <ErrorState error={doc.error} onRetry={doc.reload} />;
-  if (!doc.data) return <Loading label="Loading preview" />;
+  if (!doc.data) return <DocumentPreviewSkeleton />;
   const d = doc.data;
   return (
     <DocumentViewer

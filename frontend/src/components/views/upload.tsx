@@ -11,7 +11,7 @@ import { IconButton } from "@/components/ui/overlay";
 import { useToast } from "@/components/ui/toast";
 import { useApi } from "@/hooks/use-api";
 import { ApiError, uploadDocuments, type DocumentStatusOut, type UploadItem } from "@/lib/api/client";
-import { formatBytes, humanize } from "@/lib/format";
+import { formatBytes, formatStage } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 // Mirrors the server's allowlist for early feedback only; the server validates every file again
@@ -257,13 +257,12 @@ export function UploadView({ upload = uploadDocuments }: { upload?: typeof uploa
               </tbody>
             </Table>
             <div className="flex flex-wrap items-center gap-3 border-t px-4 py-3 sm:px-5">
-              <Button variant="primary" onClick={() => void submit()} loading={sending} disabled={sendable.length === 0}>
-                {!sending && (error ? <RotateCw aria-hidden="true" /> : <UploadIcon aria-hidden="true" />)}
-                {sending
-                  ? "Uploading…"
-                  : error
-                    ? "Retry upload"
-                    : `Upload ${sendable.length} file${sendable.length === 1 ? "" : "s"}`}
+              <Button variant="primary" onClick={() => void submit()} loading={sending}
+                loadingText="Uploading…"
+                disabled={sendable.length === 0}
+              >
+                {error ? <RotateCw aria-hidden="true" /> : <UploadIcon aria-hidden="true" />}
+                {error ? "Retry upload" : `Upload ${sendable.length} file${sendable.length === 1 ? "" : "s"}`}
               </Button>
               {sending && (
                 <div className="flex w-56 items-center gap-2">
@@ -353,7 +352,7 @@ function ResultRow({ item, onStatus }: { item: UploadItem; onStatus: (id: string
       <Td>
         <div className="flex flex-wrap items-center gap-2">
           <StatusBadge status={st} />
-          {s && ACTIVE.has(s.status) && s.stage && <span className="text-xs text-muted-foreground">{humanize(s.stage)}</span>}
+          {s && ACTIVE.has(s.status) && s.stage && <span className="text-xs text-muted-foreground">{formatStage(s.stage)}</span>}
         </div>
         {s?.job?.error_message && <p className="mt-0.5 text-xs text-error-foreground">{s.job.error_message}</p>}
       </Td>

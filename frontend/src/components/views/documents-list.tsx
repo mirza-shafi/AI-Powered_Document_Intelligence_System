@@ -65,8 +65,8 @@ export function DocumentsListView() {
         description="Every uploaded file with its processing status. Open a document to review its extracted data."
         actions={
           <>
-            <Button loading={docs.loading} onClick={docs.reload}>
-              {!docs.loading && <RefreshCw aria-hidden="true" />} Refresh
+            <Button loading={docs.loading} loadingText="Refreshing…" onClick={docs.reload}>
+              <RefreshCw aria-hidden="true" /> Refresh
             </Button>
             <Link href="/upload" className={buttonVariants({ variant: "primary" })}>
               <Upload aria-hidden="true" /> Upload Documents

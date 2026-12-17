@@ -9,7 +9,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import {
   EmptyState,
   ErrorState,
-  Loading,
+  Skeleton,
   PageHeader,
   Pagination,
   Table,
@@ -91,8 +91,11 @@ function SearchBox({
   hint,
   placeholder,
   children,
+  busy,
 }: {
   id: string;
+  /** A search for the submitted query is in flight. */
+  busy?: boolean;
   label: string;
   initial: string;
   minLength: number;
@@ -130,7 +133,7 @@ function SearchBox({
           )}
         </Field>
         {children}
-        <Button type="submit" variant="primary" disabled={q.trim().length < minLength}>
+        <Button type="submit" variant="primary" disabled={q.trim().length < minLength} loading={busy} loadingText="Searching…">
           <SearchIcon aria-hidden="true" /> Search
         </Button>
       </div>
@@ -165,6 +168,7 @@ function TextSearch() {
         hint='Supports "quoted phrases", OR, and -excluded words'
         placeholder="e.g. freight charges"
         initial={q}
+        busy={!!q && hits.loading}
         minLength={1}
         maxLength={500}
         onSubmit={(v) => setParams({ q: v, page: null })}
@@ -189,7 +193,7 @@ function TextSearch() {
         </EmptyState>
       )}
       {hits.error && <ErrorState error={hits.error} onRetry={hits.reload} />}
-      {q && hits.loading && !hits.data && <Loading label="Searching" />}
+      {q && hits.loading && !hits.data && <ResultSkeleton label="Searching pages" />}
       {hits.data && hits.data.total === 0 && (
         <EmptyState icon={SearchX} title="No matches">
           No pages contain “{q}”{fileType ? ` in ${fileType.toUpperCase()} files` : ""}.
@@ -309,7 +313,7 @@ function InvoiceSearch() {
           )}
         </Field>
         <div className="flex flex-wrap items-end gap-2 sm:col-span-2 lg:col-span-3">
-          <Button type="submit" variant="primary" disabled={!!rangeError}>
+          <Button type="submit" variant="primary" disabled={!!rangeError} loading={results.loading} loadingText="Searching…">
             <SearchIcon aria-hidden="true" /> Apply filters
           </Button>
           <Button
@@ -396,6 +400,7 @@ function SemanticSearch() {
         hint="Finds passages by meaning, not exact words"
         placeholder="e.g. transport of goods by truck"
         initial={q}
+        busy={!!q && res.loading}
         minLength={2}
         maxLength={1000}
         onSubmit={(v) => setParams({ sq: v })}
@@ -431,7 +436,7 @@ function SemanticSearch() {
         </EmptyState>
       )}
       {res.error && <ErrorState error={res.error} onRetry={res.reload} />}
-      {q && res.loading && !res.data && <Loading label="Searching" />}
+      {q && res.loading && !res.data && <ResultSkeleton label="Searching passages" />}
       {res.data && res.data.results.length === 0 && (
         <EmptyState icon={SearchX} title="No passages found">
           No passage scored above the minimum. Lower the minimum score or rephrase.
@@ -465,6 +470,22 @@ function SemanticSearch() {
           </ol>
         </>
       )}
+    </div>
+  );
+}
+
+/** Placeholder cards shaped like search hits while the first response is pending. */
+function ResultSkeleton({ label }: { label: string }) {
+  return (
+    <div role="status" className="space-y-3">
+      <span className="sr-only">{label}…</span>
+      {Array.from({ length: 3 }, (_, i) => (
+        <div key={i} className="rounded-lg border bg-card p-4">
+          <Skeleton className="h-3.5 w-1/3" />
+          <Skeleton className="mt-3 h-3 w-full" />
+          <Skeleton className="mt-2 h-3 w-4/5" />
+        </div>
+      ))}
     </div>
   );
 }

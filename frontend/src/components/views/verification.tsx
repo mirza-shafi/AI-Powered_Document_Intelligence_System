@@ -152,8 +152,8 @@ function NewRunForm({
       title="New verification"
       description="Only documents that finished processing can be compared."
       actions={
-        <Button size="sm" variant="ghost" loading={loading} onClick={reload}>
-          {!loading && <RefreshCw aria-hidden="true" />} Refresh documents
+        <Button size="sm" variant="ghost" loading={loading} loadingText="Refreshing…" onClick={reload}>
+          <RefreshCw aria-hidden="true" /> Refresh documents
         </Button>
       }
     >
@@ -204,8 +204,8 @@ function NewRunForm({
             </Field>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <Button type="submit" variant="primary" disabled={!left || !right || !!problem} loading={busy}>
-              {!busy && <Play aria-hidden="true" />} {busy ? "Running verification…" : "Run Verification"}
+            <Button type="submit" variant="primary" disabled={!left || !right || !!problem} loading={busy} loadingText="Verifying…">
+              <Play aria-hidden="true" /> Run Verification
             </Button>
             <Button
               type="button"
@@ -253,8 +253,8 @@ function RunsList({ selected, onSelect }: { selected: string | null; onSelect: (
       title="Previous verification runs"
       flush
       actions={
-        <Button size="sm" loading={runs.loading} onClick={runs.reload}>
-          {!runs.loading && <RefreshCw aria-hidden="true" />} Refresh
+        <Button size="sm" loading={runs.loading} loadingText="Refreshing…" onClick={runs.reload}>
+          <RefreshCw aria-hidden="true" /> Refresh
         </Button>
       }
     >
@@ -394,12 +394,13 @@ function RunDetail({ runId }: { runId: string }) {
         <Button
           size="sm"
           loading={run.loading || results.loading}
+          loadingText="Refreshing…"
           onClick={() => {
             run.reload();
             results.reload();
           }}
         >
-          {!(run.loading || results.loading) && <RefreshCw aria-hidden="true" />} Refresh
+          <RefreshCw aria-hidden="true" /> Refresh
         </Button>
       }
     >

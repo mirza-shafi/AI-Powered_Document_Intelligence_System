@@ -23,11 +23,11 @@ import {
 } from "@/components/ui/data";
 import { Field, Select } from "@/components/ui/form";
 import { Menu, RowActions } from "@/components/ui/overlay";
-import { JobProgress } from "@/components/views/dashboard";
+import { JobProgress } from "@/components/ui/processing";
 import { useApi } from "@/hooks/use-api";
 import { pageParam, useUrlParams } from "@/hooks/use-url-params";
 import { qs, type JobListItem, type Page } from "@/lib/api/client";
-import { formatDateTime, formatDuration, formatNumber, formatShortDate, humanize } from "@/lib/format";
+import { formatDateTime, formatDuration, formatNumber, formatShortDate, formatStage, humanize } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 import { STATUSES } from "./documents-list";
@@ -62,8 +62,8 @@ export function QueueView() {
         title="Processing Queue"
         description="Background jobs with their current stage and progress. The list updates on its own while jobs run."
         actions={
-          <Button loading={jobs.loading} onClick={jobs.reload}>
-            {!jobs.loading && <RefreshCw aria-hidden="true" />} Refresh
+          <Button loading={jobs.loading} loadingText="Refreshing…" onClick={jobs.reload}>
+            <RefreshCw aria-hidden="true" /> Refresh
           </Button>
         }
       />
@@ -155,7 +155,7 @@ export function QueueView() {
                       <Td>
                         <StatusBadge status={j.status} />
                       </Td>
-                      <Td className="hidden whitespace-nowrap text-secondary-foreground md:table-cell">{humanize(j.stage)}</Td>
+                      <Td className="hidden whitespace-nowrap text-secondary-foreground md:table-cell">{formatStage(j.stage)}</Td>
                       <Td>
                         <JobProgress job={j} showValue />
                       </Td>

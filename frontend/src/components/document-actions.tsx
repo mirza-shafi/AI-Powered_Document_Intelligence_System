@@ -58,15 +58,23 @@ type Target = { id: string; original_filename: string };
 export function useDocumentActions(onChanged?: () => void) {
   const toast = useToast();
   const [busy, setBusy] = useState<string | null>(null);
+  const [downloading, setDownloading] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<{ doc: Target; error: ApiError }>();
   const inFlight = useRef(new Set<string>());
 
   const download = useCallback(
     async (doc: Target) => {
+      const key = `dl:${doc.id}`;
+      if (inFlight.current.has(key)) return;
+      inFlight.current.add(key);
+      setDownloading(doc.id);
       try {
         await downloadOriginal(doc.id, doc.original_filename);
       } catch (e) {
         toast.show("error", "Download failed", e instanceof Error ? e.message : undefined);
+      } finally {
+        inFlight.current.delete(key);
+        setDownloading(null);
       }
     },
     [toast],
@@ -107,6 +115,7 @@ export function useDocumentActions(onChanged?: () => void) {
       confirmLabel="Reprocess anyway"
       destructive={confirm?.error.code === "CORRECTIONS_EXIST"}
       busy={!!confirm && busy === confirm.doc.id}
+      busyLabel="Reprocessing…"
       onCancel={() => setConfirm(undefined)}
       onConfirm={() => confirm && void reprocess(confirm.doc, true)}
     >
@@ -119,5 +128,5 @@ export function useDocumentActions(onChanged?: () => void) {
     </ConfirmDialog>
   );
 
-  return { download, reprocess, busy, dialog };
+  return { download, reprocess, busy, downloading, dialog };
 }

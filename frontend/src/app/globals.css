@@ -70,12 +70,20 @@
   --info-background: #eff6ff;
   --info-foreground: #1d4ed8;
 
+  /* Queued / not-started status (charts and dots) */
+  --neutral-status: #94a3b8;
+
+  /* Loading placeholders */
+  --skeleton-background: #e2e8f0;
+  --skeleton-highlight: #f1f5f9;
+
   /* Disabled states */
   --disabled-background: #e2e8f0;
   --disabled-foreground: #64748b;
 
   /* Layout (spec section 2.3) */
   --sidebar-width: 248px;
+  --sidebar-rail-width: 64px;
   --navbar-height: 64px;
   --radius: 0.5rem; /* cards 8px; controls use radius-md (6px) */
 
@@ -158,6 +166,9 @@
   --color-info: var(--info);
   --color-info-background: var(--info-background);
   --color-info-foreground: var(--info-foreground);
+  --color-neutral-status: var(--neutral-status);
+  --color-skeleton: var(--skeleton-background);
+  --color-skeleton-highlight: var(--skeleton-highlight);
 
   --color-disabled: var(--disabled-background);
   --color-disabled-foreground: var(--disabled-foreground);
@@ -170,7 +181,7 @@
   --shadow-popover: 0 4px 16px -4px rgb(25 47 80 / 0.16), 0 1px 3px rgb(25 47 80 / 0.08);
   --shadow-card: 0 1px 2px rgb(25 47 80 / 0.04);
 
-  --ease-sidebar: cubic-bezier(0.2, 0, 0, 1);
+  --ease-sidebar: cubic-bezier(0.4, 0, 0.2, 1);
 }
 
 @layer base {
@@ -193,15 +204,31 @@
 }
 
 /*
- * Sidebar width is driven by an attribute on <html>, set before first paint from localStorage
- * (see the inline script in app/layout.tsx), so a closed sidebar never flashes open on reload.
+ * Desktop sidebar: 248px expanded, 64px icon rail when collapsed. The state is an attribute on
+ * <html>, set before first paint from localStorage (inline script in app/layout.tsx), so a
+ * collapsed sidebar never flashes open on reload and server and client markup stay identical.
+ * Icons sit at a fixed left offset, so they do not move while the width animates; labels fade.
  */
 .app-sidebar {
   width: var(--sidebar-width);
   transition: width 280ms var(--ease-sidebar);
 }
 html[data-sidebar="closed"] .app-sidebar {
-  width: 0;
+  width: var(--sidebar-rail-width);
+}
+.app-sidebar .sidebar-fade {
+  transition: opacity 180ms var(--ease-sidebar);
+}
+html[data-sidebar="closed"] .app-sidebar .sidebar-fade {
+  opacity: 0;
+}
+/* Group headings become thin dividers in the rail; the text stays for screen readers. */
+.app-sidebar .sidebar-divider {
+  opacity: 0;
+  transition: opacity 180ms var(--ease-sidebar);
+}
+html[data-sidebar="closed"] .app-sidebar .sidebar-divider {
+  opacity: 1;
 }
 
 /* Indeterminate progress: a short bar sliding across, used when the API reports no percentage. */
@@ -219,11 +246,37 @@ html[data-sidebar="closed"] .app-sidebar {
 
 @keyframes skeleton-pulse {
   50% {
-    opacity: 0.55;
+    background-color: var(--skeleton-highlight);
   }
 }
 .skeleton {
+  background-color: var(--skeleton-background);
   animation: skeleton-pulse 1.6s ease-in-out infinite;
+}
+
+/*
+ * Initial loader (components/shell/app-loader.tsx). It is in the server HTML but only becomes
+ * visible if hydration takes longer than 400ms, so fast loads never flash a splash screen.
+ * Hydration sets html[data-ready], which fades it out.
+ */
+@keyframes app-loader-in {
+  to {
+    opacity: 1;
+    visibility: visible;
+  }
+}
+.app-loader {
+  opacity: 0;
+  visibility: hidden;
+  animation: app-loader-in 200ms ease-out 400ms forwards;
+}
+html[data-ready] .app-loader {
+  animation: none;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity 200ms ease-out,
+    visibility 0s linear 200ms;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -235,4 +288,14 @@ html[data-sidebar="closed"] .app-sidebar {
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
+}
+
+.app-loader-failed {
+  display: none;
+}
+html[data-loader-failed] .app-loader-busy {
+  display: none;
+}
+html[data-loader-failed] .app-loader-failed {
+  display: flex;
 }

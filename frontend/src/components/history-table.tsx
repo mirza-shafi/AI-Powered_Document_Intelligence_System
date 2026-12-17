@@ -4,7 +4,7 @@ import Link from "next/link";
 import { StatusBadge } from "@/components/ui/badges";
 import { Table, Td, Th, Tr } from "@/components/ui/data";
 import type { HistoryEvent, HistoryListItem } from "@/lib/api/client";
-import { formatDateTime, humanize } from "@/lib/format";
+import { formatDateTime, formatStage, humanize } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 type Row = HistoryEvent & Partial<Pick<HistoryListItem, "document_id" | "document_filename">>;
@@ -73,7 +73,7 @@ export function HistoryTable({ rows, showDocument }: { rows: Row[]; showDocument
                 </Td>
               )}
               <Td className={cn("whitespace-nowrap font-medium", failure && "text-error-foreground")}>{humanize(e.event)}</Td>
-              <Td className="hidden whitespace-nowrap text-secondary-foreground md:table-cell">{humanize(e.stage)}</Td>
+              <Td className="hidden whitespace-nowrap text-secondary-foreground md:table-cell">{formatStage(e.stage)}</Td>
               <Td className="whitespace-nowrap">
                 {e.to_status ? (
                   <span className="flex items-center gap-1">

@@ -46,16 +46,16 @@ export function Section({
   const id = `sec-${useId().replace(/:/g, "")}`;
   return (
     <section aria-labelledby={id} className={cn("min-w-0 rounded-lg border bg-card shadow-card", className)}>
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3 sm:px-5">
+      <div className="flex min-h-[52px] flex-wrap items-center justify-between gap-2 border-b px-4 py-2.5">
         <div className="min-w-0">
-          <h2 id={id} className="text-base font-semibold">
+          <h2 id={id} className="text-[15px] leading-6 font-semibold">
             {title}
           </h2>
           {description && <p className="mt-0.5 text-xs text-muted-foreground">{description}</p>}
         </div>
         {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
       </div>
-      <div className={cn(flush ? "" : "p-4 sm:p-5", bodyClassName)}>{children}</div>
+      <div className={cn(flush ? "" : "p-4", bodyClassName)}>{children}</div>
     </section>
   );
 }
@@ -72,7 +72,7 @@ export function PageHeader({
   meta?: React.ReactNode;
 }) {
   return (
-    <header className="mb-6 flex flex-wrap items-start justify-between gap-4">
+    <header className="mb-5 flex flex-wrap items-start justify-between gap-4">
       <div className="min-w-0">
         <h1 id="page-title" className="text-2xl leading-8 font-semibold break-words">
           {title}
@@ -93,16 +93,20 @@ export function FilterBar({ children, className }: { children: React.ReactNode; 
 // --- metrics -----------------------------------------------------------------------------------
 
 const METRIC_TONES = {
-  neutral: "bg-table-header text-brand-primary",
-  success: "bg-success-background text-success-foreground",
-  warning: "bg-warning-background text-warning-foreground",
-  danger: "bg-error-background text-error-foreground",
-  info: "bg-info-background text-info-foreground",
+  neutral: "bg-table-header text-muted-foreground",
+  info: "bg-info-background text-info",
+  accent: "bg-brand-accent/15 text-button-primary",
+  success: "bg-success-background text-success",
+  warning: "bg-warning-background text-warning",
+  danger: "bg-error-background text-error",
 } as const;
 
+export type MetricTone = keyof typeof METRIC_TONES;
+
 /**
- * One KPI. With `href` the whole card is a link (and says where it goes for screen readers);
- * without it the card is static, so nothing looks clickable that is not.
+ * One KPI: a tinted icon, the label and the value. The value always uses the text color, so a
+ * count is never alarming by color alone. With `href` the whole card is a link to the filtered
+ * list; without it the card is static, so nothing looks clickable that is not.
  */
 export function MetricCard({
   label,
@@ -115,30 +119,34 @@ export function MetricCard({
   label: string;
   value: React.ReactNode;
   icon: LucideIcon;
-  tone?: keyof typeof METRIC_TONES;
+  tone?: MetricTone;
   href?: string;
   hint?: string;
 }) {
+  // Label on its own row (full width, so long labels wrap instead of being cut off),
+  // value and icon on the row below.
   const body = (
     <>
-      <div className="flex items-start justify-between gap-2">
-        <p className="text-xs font-medium text-muted-foreground">{label}</p>
-        <span className={cn("flex size-8 items-center justify-center rounded-md", METRIC_TONES[tone])}>
+      <p className="text-[13px] leading-[18px] font-medium text-secondary-foreground">{label}</p>
+      <div className="mt-auto flex items-end justify-between gap-2">
+        <div className="flex min-w-0 items-baseline gap-2">
+          <p className="text-[30px] leading-9 font-semibold tracking-tight tabular-nums">{value}</p>
+          {hint && <p className="truncate text-xs text-muted-foreground">{hint}</p>}
+        </div>
+        <span className={cn("flex size-9 shrink-0 items-center justify-center rounded-md", METRIC_TONES[tone])}>
           <Icon className="size-[18px]" aria-hidden="true" />
         </span>
       </div>
-      <p className="mt-1 text-[28px] leading-9 font-semibold tabular-nums">{value}</p>
-      {hint && <p className="mt-0.5 text-xs text-muted-foreground">{hint}</p>}
     </>
   );
-  const base = "block rounded-lg border bg-card p-4 shadow-card";
+  const base = "flex min-h-[108px] flex-col gap-2 rounded-lg border bg-card p-4 shadow-card";
   if (!href) return <div className={base}>{body}</div>;
   return (
     <Link
       href={href}
       className={cn(
         base,
-        "transition-colors duration-150 hover:border-brand-primary/30 hover:bg-table-row-hover active:bg-button-secondary-hover",
+        "transition-[border-color,background-color] duration-150 hover:border-brand-primary/30 hover:bg-table-row-hover active:bg-button-secondary-hover",
       )}
     >
       {body}
@@ -205,8 +213,8 @@ export function Loading({ label = "Loading" }: { label?: string }) {
   );
 }
 
-export function Skeleton({ className }: { className?: string }) {
-  return <div aria-hidden="true" className={cn("skeleton rounded-md bg-disabled", className)} />;
+export function Skeleton({ className, style }: { className?: string; style?: React.CSSProperties }) {
+  return <div aria-hidden="true" className={cn("skeleton rounded-md", className)} style={style} />;
 }
 
 /** Placeholder rows shaped like the table that is loading. */
@@ -430,6 +438,7 @@ export function ConfirmDialog({
   onConfirm,
   onCancel,
   busy,
+  busyLabel,
   destructive,
 }: {
   open: boolean;
@@ -439,6 +448,8 @@ export function ConfirmDialog({
   onConfirm: () => void;
   onCancel: () => void;
   busy?: boolean;
+  /** Label while the confirmed request is in flight, e.g. "Reprocessing…". */
+  busyLabel?: string;
   destructive?: boolean;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -467,7 +478,7 @@ export function ConfirmDialog({
         <Button onClick={onCancel} disabled={busy}>
           Cancel
         </Button>
-        <Button variant={destructive ? "danger" : "primary"} onClick={onConfirm} loading={busy}>
+        <Button variant={destructive ? "danger" : "primary"} onClick={onConfirm} loading={busy} loadingText={busyLabel}>
           {confirmLabel}
         </Button>
       </div>

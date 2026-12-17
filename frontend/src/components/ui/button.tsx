@@ -35,15 +35,51 @@ const buttonVariants = cva(
   },
 );
 
+/**
+ * `loading` disables the button (no duplicate submissions), marks it aria-busy and shows a spinner.
+ * With `loadingText` ("Saving…") the label swaps while the request is in flight. Both labels are
+ * laid out in the same grid cell, so the button keeps the width of the longer one and nothing
+ * around it moves. Callers clear `loading` when the request settles, success or failure.
+ */
 function Button({
   className,
   variant,
   size,
   loading,
+  loadingText,
   children,
   disabled,
   ...props
-}: ButtonPrimitive.Props & VariantProps<typeof buttonVariants> & { loading?: boolean }) {
+}: ButtonPrimitive.Props &
+  VariantProps<typeof buttonVariants> & { loading?: boolean; loadingText?: string }) {
+  const spinner = <Loader2 className="motion-safe:animate-spin" aria-hidden="true" />;
+  let content: React.ReactNode;
+  if (loadingText) {
+    content = (
+      <span className="inline-grid">
+        <span
+          aria-hidden={loading || undefined}
+          className={cn("col-start-1 row-start-1 inline-flex items-center justify-center gap-1.5", loading && "invisible")}
+        >
+          {children}
+        </span>
+        <span
+          aria-hidden={!loading || undefined}
+          className={cn("col-start-1 row-start-1 inline-flex items-center justify-center gap-1.5", !loading && "invisible")}
+        >
+          {spinner}
+          {loadingText}
+        </span>
+      </span>
+    );
+  } else {
+    content = (
+      <>
+        {loading && spinner}
+        {children}
+      </>
+    );
+  }
   return (
     <ButtonPrimitive
       data-slot="button"
@@ -52,8 +88,7 @@ function Button({
       aria-busy={loading || undefined}
       {...props}
     >
-      {loading && <Loader2 className="motion-safe:animate-spin" aria-hidden="true" />}
-      {children}
+      {content}
     </ButtonPrimitive>
   );
 }

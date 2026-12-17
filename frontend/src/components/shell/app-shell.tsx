@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense } from "react";
+import { Suspense, useEffect } from "react";
 
 import { TooltipProvider } from "@/components/ui/overlay";
 import { ToastProvider } from "@/components/ui/toast";
@@ -14,6 +14,10 @@ import { DesktopSidebar, MobileSidebar } from "./sidebar";
  * only `children` (the page) changes.
  */
 export function AppShell({ children }: { children: React.ReactNode }) {
+  // The shell has hydrated: controls work now, so the first-load screen can go (see app-loader.tsx).
+  useEffect(() => {
+    document.documentElement.setAttribute("data-ready", "");
+  }, []);
   return (
     <ToastProvider>
       <TooltipProvider delay={400}>

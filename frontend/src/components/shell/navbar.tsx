@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, ChevronRight, PanelLeft } from "lucide-react";
+import { ArrowLeft, ChevronRight, Menu, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { Suspense } from "react";
@@ -9,25 +9,41 @@ import { IconButton } from "@/components/ui/overlay";
 
 import { backFallback, crumbsFor } from "./nav-items";
 import { Notifications } from "./notifications";
-import { DESKTOP_QUERY, useDesktopSidebar, useLastUrl, useShell } from "./shell-state";
+import { useDesktopSidebar, useLastUrl, useShell } from "./shell-state";
 import { WorkspaceMenu } from "./workspace-menu";
 
+/**
+ * Two buttons, one per layout, so each has an accurate name and state: on desktop it switches
+ * the sidebar between expanded and the icon rail; below 1024px it opens the navigation drawer.
+ */
 function SidebarToggle() {
   const [desktopOpen, setDesktopOpen] = useDesktopSidebar();
   const { mobileOpen, setMobileOpen } = useShell();
   return (
-    <IconButton
-      label={desktopOpen ? "Collapse sidebar" : "Expand sidebar"}
-      aria-controls="app-sidebar"
-      aria-expanded={desktopOpen}
-      onClick={() => {
-        // Same button, two behaviours: desktop collapses the in-flow panel, smaller screens open the drawer.
-        if (window.matchMedia(DESKTOP_QUERY).matches) setDesktopOpen(!desktopOpen);
-        else setMobileOpen(!mobileOpen);
-      }}
-    >
-      <PanelLeft className="size-5" aria-hidden="true" />
-    </IconButton>
+    <>
+      <IconButton
+        label={desktopOpen ? "Collapse sidebar" : "Expand sidebar"}
+        aria-controls="app-sidebar"
+        aria-expanded={desktopOpen}
+        className="hidden lg:inline-flex"
+        onClick={() => setDesktopOpen(!desktopOpen)}
+      >
+        {desktopOpen ? (
+          <PanelLeftClose className="size-5" aria-hidden="true" />
+        ) : (
+          <PanelLeftOpen className="size-5" aria-hidden="true" />
+        )}
+      </IconButton>
+      <IconButton
+        label="Open navigation"
+        aria-expanded={mobileOpen}
+        aria-haspopup="dialog"
+        className="lg:hidden"
+        onClick={() => setMobileOpen(true)}
+      >
+        <Menu className="size-5" aria-hidden="true" />
+      </IconButton>
+    </>
   );
 }
 

@@ -21,7 +21,7 @@ import { useEffect, useRef, useState } from "react";
 import { ACTIVE_STATUSES, useDocumentActions } from "@/components/document-actions";
 import { DocumentViewer } from "@/components/document-viewer";
 import { HistoryTable } from "@/components/history-table";
-import { useBreadcrumbLabel } from "@/components/shell/shell-state";
+import { useBreadcrumbLabel, useDocumentTitle } from "@/components/shell/shell-state";
 import { Badge, SeverityBadge, StatusBadge } from "@/components/ui/badges";
 import { Button, buttonVariants } from "@/components/ui/button";
 import {
@@ -41,10 +41,11 @@ import {
   Th,
   Tr,
 } from "@/components/ui/data";
+import { FieldsSkeleton } from "@/components/ui/skeletons";
 import { useApi } from "@/hooks/use-api";
 import { useOptimisticParam, useUrlParams } from "@/hooks/use-url-params";
 import type { DocumentDetail, HistoryEvent, InvoiceOut, Page, PageText } from "@/lib/api/client";
-import { formatAmount, formatBytes, formatDate, formatDateTime, formatShortDate, humanize, sourceRef } from "@/lib/format";
+import { formatAmount, formatBytes, formatDate, formatDateTime, formatShortDate, formatStage, humanize, sourceRef } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 type Evidence = { page?: number | null; snippet?: string; sheet?: string | null; row?: number | null };
@@ -72,6 +73,7 @@ export function DocumentDetailView() {
   const invoices = useApi<InvoiceOut[]>(`/api/v1/documents/${id}/invoices`);
   const actions = useDocumentActions(doc.reload);
   useBreadcrumbLabel(doc.data?.original_filename);
+  useDocumentTitle(doc.data?.original_filename);
 
   // Reload invoices when processing finishes.
   const status = doc.data?.status;
@@ -117,20 +119,28 @@ export function DocumentDetailView() {
           <>
             <Button
               loading={doc.loading || invoices.loading}
+              loadingText="Refreshing…"
               onClick={() => {
                 doc.reload();
                 invoices.reload();
               }}
             >
-              {!(doc.loading || invoices.loading) && <RefreshCw aria-hidden="true" />} Refresh
+              <RefreshCw aria-hidden="true" /> Refresh
             </Button>
             <Link href={`/verification?left=${d.id}`} className={buttonVariants()}>
               <GitCompare aria-hidden="true" /> Cross-verify
             </Link>
-            <Button onClick={() => void actions.reprocess(d)} disabled={active} loading={actions.busy === d.id}>
-              {actions.busy !== d.id && <RotateCw aria-hidden="true" />} Retry processing
+            <Button onClick={() => void actions.reprocess(d)} disabled={active} loading={actions.busy === d.id}
+              loadingText="Retrying…"
+            >
+              <RotateCw aria-hidden="true" /> Retry processing
             </Button>
-            <Button variant="primary" onClick={() => void actions.download(d)}>
+            <Button
+              variant="primary"
+              loading={actions.downloading === d.id}
+              loadingText="Preparing download…"
+              onClick={() => void actions.download(d)}
+            >
               <Download aria-hidden="true" /> Download
             </Button>
           </>
@@ -141,7 +151,7 @@ export function DocumentDetailView() {
       {active && d.latest_job && (
         <div className="mb-4 flex flex-wrap items-center gap-3 rounded-lg border border-info/25 bg-info-background px-4 py-3 text-[13px] text-info-foreground">
           <span className="font-medium">
-            {d.status === "queued" ? "Waiting in queue" : `Processing: ${humanize(d.latest_job.stage)}`}
+            {d.status === "queued" ? "Waiting in queue" : `Processing: ${formatStage(d.latest_job.stage)}`}
           </span>
           {d.status === "processing" && (
             <div className="flex min-w-48 flex-1 items-center gap-2">
@@ -247,7 +257,14 @@ type InvoicesState = ReturnType<typeof useApi<InvoiceOut[]>>;
 
 function InvoiceStates({ state, children }: { state: InvoicesState; children: (inv: InvoiceOut[]) => React.ReactNode }) {
   if (state.error) return <ErrorState error={state.error} onRetry={state.reload} />;
-  if (!state.data) return <Loading label="Loading invoices" />;
+  if (!state.data) {
+    return (
+      <div role="status">
+        <span className="sr-only">Loading invoices…</span>
+        <FieldsSkeleton count={6} />
+      </div>
+    );
+  }
   if (state.data.length === 0) {
     return (
       <EmptyState icon={FileSearch} title="No invoices extracted">

@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 
-import { Loading } from "@/components/ui/data";
+import { PageSkeleton } from "@/components/ui/skeletons";
 import { VerificationView } from "@/components/views/verification";
 
 export const metadata: Metadata = { title: "Cross-Verification" };
@@ -9,7 +9,7 @@ export const metadata: Metadata = { title: "Cross-Verification" };
 // The view reads URL state on the client, so it renders inside a Suspense boundary.
 export default function Page() {
   return (
-    <Suspense fallback={<Loading />}>
+    <Suspense fallback={<PageSkeleton label="Loading cross-verification" panels={2} />}>
       <VerificationView />
     </Suspense>
   );

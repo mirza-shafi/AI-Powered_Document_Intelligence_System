@@ -120,3 +120,18 @@ export function useBreadcrumbLabel(label: string | undefined) {
   }, [label, set]);
   useEffect(() => () => set?.(undefined), [set]);
 }
+
+/**
+ * Names the browser tab after runtime data (e.g. a file name) once it has loaded. Static pages
+ * get their titles from route metadata; this only covers pages whose name comes from the API.
+ */
+export function useDocumentTitle(title: string | undefined) {
+  useEffect(() => {
+    if (!title) return;
+    const previous = document.title;
+    document.title = `${title} | Cottage Document Intelligence`;
+    return () => {
+      document.title = previous;
+    };
+  }, [title]);
+}

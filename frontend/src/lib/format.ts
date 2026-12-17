@@ -112,3 +112,30 @@ export function formatShortDate(value: string | null | undefined): string {
   if (Number.isNaN(d.getTime())) return value;
   return d.toLocaleString("en-GB", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
 }
+
+/**
+ * Pipeline stages exactly as the backend records them (backend/app/services/pipeline.py, jobs.py).
+ * "extract_text" covers both digital text reading and OCR: the worker picks per page.
+ */
+const STAGE_LABELS: Record<string, string> = {
+  queued: "Queued",
+  starting: "Starting",
+  extract_text: "Text extraction and OCR",
+  extract_invoices: "AI invoice extraction",
+  validate: "Validation",
+  index: "Search indexing",
+  done: "Done",
+};
+
+export function formatStage(stage: string | null | undefined): string {
+  if (!stage) return "—";
+  return STAGE_LABELS[stage] ?? humanize(stage);
+}
+
+/** Share of a total as a whole percentage; a non-zero share under 1% reads "<1%", not "0%". */
+export function formatShare(value: number, total: number): string {
+  if (total <= 0) return "0%";
+  const pct = (value / total) * 100;
+  if (value > 0 && pct < 1) return "<1%";
+  return `${Math.round(pct)}%`;
+}
