@@ -204,7 +204,7 @@ def _index(
             stage="index",
             details={"chunks": summary.chunks, "pages": summary.pages, "model": embedder.name},
         )
-    except (TRANSIENT_ERRORS, jobs.JobSuperseded):
+    except (*TRANSIENT_ERRORS, jobs.JobSuperseded):
         raise
     except Exception:
         log.exception("search indexing failed", extra={"job_id": str(job.id)})
