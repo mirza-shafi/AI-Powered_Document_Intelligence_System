@@ -20,7 +20,10 @@ from app.repositories.invoices import duplicate_key
 from app.schemas.invoices import InvoiceCorrection
 from app.services import jobs
 from app.services.extraction.normalize import normalize_invoice_number, normalize_name
-from app.services.validation.service import validate_stored_invoice
+from app.services.validation.service import EXTRACTION_CONFIRMED, validate_stored_invoice
+
+# Other invoices re-checked after a correction changes a duplicate key (bounded: one request, one transaction).
+MAX_DUPLICATE_PEERS = 50
 
 LINE_FIELDS = ("description", "quantity", "unit_price", "amount")
 
@@ -36,9 +39,7 @@ def _text(value: object) -> str | None:
 
 
 def _same(old: object, new: object) -> bool:
-    if isinstance(old, Decimal) and isinstance(new, Decimal):
-        return old == new
-    return old == new
+    return old == new  # Decimal("1.0") == Decimal("1.00"): a change of scale alone is not a correction
 
 
 def _line_summary(li: InvoiceLineItem) -> str:
@@ -130,12 +131,22 @@ def apply_correction(session: Session, invoice_id: uuid.UUID, body: InvoiceCorre
                 session.flush()
                 record(f"line_items[{li.line_number}]", None, _line_summary(li), li.id)
 
+    if body.confirm_extraction and (invoice.raw_extraction or {}).get("review_reasons"):
+        already = session.scalar(
+            select(func.count(CorrectionHistory.id)).where(
+                CorrectionHistory.invoice_id == invoice.id, CorrectionHistory.field_name == EXTRACTION_CONFIRMED
+            )
+        )
+        if not already:
+            record(EXTRACTION_CONFIRMED, None, "confirmed")
+
     if not history:
         raise AppError("NO_CHANGES", "The request does not change any value", 422)
 
     invoice.invoice_number_normalized = normalize_invoice_number(invoice.invoice_number)
     supplier_norm = normalize_name(invoice.supplier_name)
     invoice.supplier_name_normalized = supplier_norm[:255] if supplier_norm else None
+    old_key = invoice.duplicate_key
     invoice.duplicate_key = duplicate_key(
         invoice.supplier_name,
         invoice.invoice_number,
@@ -149,16 +160,10 @@ def apply_correction(session: Session, invoice_id: uuid.UUID, body: InvoiceCorre
     session.flush()
 
     results = validate_stored_invoice(session, invoice, settings)
+    if old_key != invoice.duplicate_key:
+        _revalidate_duplicate_peers(session, invoice, {old_key, invoice.duplicate_key} - {None}, settings)
 
-    # The document needs review while any of its invoices does.
-    pending = session.scalar(
-        select(func.count(Invoice.id)).where(Invoice.document_id == document.id, Invoice.requires_review)
-    )
-    previous = document.status
-    if document.status in ("completed", "requires_review"):
-        # document.error_message holds pipeline-level problems (invoices that could not be extracted,
-        # no invoices found). Corrections cannot fix those; only a reprocess clears them.
-        document.status = "requires_review" if (pending or document.error_message) else "completed"
+    previous = _refresh_status(session, document)
     jobs.add_history(
         session,
         document.id,
@@ -175,3 +180,51 @@ def apply_correction(session: Session, invoice_id: uuid.UUID, body: InvoiceCorre
     )
     session.commit()
     return invoice
+
+
+def _refresh_status(session: Session, document: Document) -> str:
+    """The document needs review while any of its invoices does. Returns the previous status."""
+    pending = session.scalar(
+        select(func.count(Invoice.id)).where(Invoice.document_id == document.id, Invoice.requires_review)
+    )
+    previous = document.status
+    if document.status in ("completed", "requires_review"):
+        # document.error_message holds pipeline-level problems (invoices that could not be extracted,
+        # no invoices found). Corrections cannot fix those; only a reprocess clears them.
+        document.status = "requires_review" if (pending or document.error_message) else "completed"
+    return previous
+
+
+def _revalidate_duplicate_peers(session: Session, invoice: Invoice, keys: set[str], settings: Settings) -> None:
+    """A changed duplicate key can create or remove DUPLICATE_INVOICE on other invoices (the later copy is
+    the one flagged). Re-check every other invoice with the old or new key, except those whose document is
+    being processed (the pipeline validates them itself)."""
+    if not keys:
+        return
+    peers = session.scalars(
+        select(Invoice)
+        .join(Document, Document.id == Invoice.document_id)
+        .where(
+            Invoice.duplicate_key.in_(keys),
+            Invoice.id != invoice.id,
+            Document.status.in_(("completed", "requires_review")),
+        )
+        .order_by(Invoice.created_at, Invoice.sequence_in_document)
+        .limit(MAX_DUPLICATE_PEERS)
+    ).all()
+    for peer in peers:
+        before = peer.requires_review
+        validate_stored_invoice(session, peer, settings)
+        if peer.document_id != invoice.document_id and before != peer.requires_review:
+            other = session.get(Document, peer.document_id)
+            if other is not None:
+                previous = _refresh_status(session, other)
+                jobs.add_history(
+                    session,
+                    other.id,
+                    "invoice_revalidated",
+                    from_status=previous,
+                    to_status=other.status,
+                    message=f"Invoice {peer.sequence_in_document} revalidated after a duplicate changed",
+                    details={"invoice_id": str(peer.id), "cause_invoice_id": str(invoice.id)},
+                )

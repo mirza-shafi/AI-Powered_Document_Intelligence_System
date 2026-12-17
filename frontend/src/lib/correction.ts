@@ -19,7 +19,14 @@ export const LINE_FIELDS = ["description", "quantity", "unit_price", "amount"] a
 export type LineField = (typeof LINE_FIELDS)[number];
 
 export type DraftLine = { key: string; id: number | null; deleted: boolean } & Record<LineField, string>;
-export type Draft = { fields: Record<HeaderField, string>; lines: DraftLine[]; reason: string; correctedBy: string };
+export type Draft = {
+  fields: Record<HeaderField, string>;
+  lines: DraftLine[];
+  reason: string;
+  correctedBy: string;
+  /** The reviewer confirms the extraction flags (sent as confirm_extraction; recorded in history). */
+  confirmExtraction: boolean;
+};
 
 export function toDraft(inv: InvoiceOut): Draft {
   const fields = Object.fromEntries(
@@ -37,7 +44,7 @@ export function toDraft(inv: InvoiceOut): Draft {
     unit_price: editableAmount(li.unit_price),
     amount: editableAmount(li.amount),
   }));
-  return { fields, lines, reason: "", correctedBy: "" };
+  return { fields, lines, reason: "", correctedBy: "", confirmExtraction: false };
 }
 
 const AMOUNT_RE = /^-?\d{1,14}(\.\d{1,4})?$/;
@@ -126,8 +133,9 @@ export function buildCorrection(
     }
   }
 
-  if (Object.keys(changes).length === 0 && lineItems.length === 0) return null;
+  if (Object.keys(changes).length === 0 && lineItems.length === 0 && !draft.confirmExtraction) return null;
   const body: InvoiceCorrection = { version: original.version };
+  if (draft.confirmExtraction) body.confirm_extraction = true;
   if (Object.keys(changes).length) body.changes = changes;
   if (lineItems.length) body.line_items = lineItems;
   if (draft.reason.trim()) body.reason = draft.reason.trim();

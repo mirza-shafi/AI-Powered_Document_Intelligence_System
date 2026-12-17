@@ -880,6 +880,12 @@
           "changes": {
             "$ref": "#/components/schemas/InvoiceFieldChanges"
           },
+          "confirm_extraction": {
+            "default": false,
+            "description": "A person checked the extraction flags (ambiguous boundaries, truncated input, uncertain values) and the values as shown are right. Clears EXTRACTION_NEEDS_REVIEW; recorded in correction history.",
+            "title": "Confirm Extraction",
+            "type": "boolean"
+          },
           "corrected_by": {
             "anyOf": [
               {

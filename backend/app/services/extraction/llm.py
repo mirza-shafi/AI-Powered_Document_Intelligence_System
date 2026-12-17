@@ -53,6 +53,8 @@ class LlmOutputError(LlmError):
 
 class LlmProvider(ABC):
     model: str
+    # Anything besides the model that changes the output (e.g. structured-output mode); part of the cache key.
+    cache_variant: str = ""
 
     @abstractmethod
     def complete_json(self, *, messages: list[dict[str, str]], schema: dict, schema_name: str, usage: LlmUsage) -> str:
@@ -104,6 +106,7 @@ class GroqProvider(LlmProvider):
         self._client = client
         self.model = settings.groq_model
         self._mode = settings.llm_structured_mode
+        self.cache_variant = f"mode={self._mode}"
         self._max_retries = settings.llm_max_retries
         self._max_backoff = settings.llm_max_backoff_seconds
         self._sleep, self._clock = sleep, clock

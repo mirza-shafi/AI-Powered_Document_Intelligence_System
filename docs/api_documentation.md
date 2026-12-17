@@ -80,7 +80,7 @@ All invoices of the document, in document order, with `line_items`, `validation_
 Paginated. Filter `severity` (error, warning, info). Each row: `rule_code`, `severity`, `field`, `expected`, `actual`, `message`, `invoice_id`, `line_item_id`.
 
 ### `GET /api/v1/documents/{id}/history`: processing history
-Paginated, oldest first. Events: `job_queued`, `job_started`, `stage_started`, `stage_completed` (with counts, durations and LLM usage in `details`), `job_retry_scheduled`, `job_completed`, `job_requires_review`, `job_failed`, `invoice_corrected`.
+Paginated, oldest first. Events: `job_queued`, `job_started`, `stage_started`, `stage_completed` (with counts, durations and LLM usage in `details`), `job_retry_scheduled`, `job_completed`, `job_requires_review`, `job_failed`, `invoice_corrected`, `invoice_revalidated` (another invoice's correction changed this invoice's duplicate status).
 
 ### `GET /api/v1/documents/{id}/file`: original file
 Served inline for preview with its own restrictive CSP (`default-src 'none'`, `frame-ancestors` limited to `CORS_ORIGINS`), `nosniff` and `Cache-Control: private`. 410 `FILE_MISSING` if the stored file is gone. Embedding in the frontend is not yet verified in a browser.

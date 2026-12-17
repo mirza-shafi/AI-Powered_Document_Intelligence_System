@@ -21,7 +21,8 @@ export type UploadItem = S["UploadItem"];
 export type InvoiceOut = S["InvoiceOut"];
 export type LineItemOut = S["LineItemOut"];
 export type ValidationErrorOut = S["ValidationErrorOut"];
-export type InvoiceCorrection = S["InvoiceCorrection"];
+// The generator marks fields with a server default as required; confirm_extraction defaults to false.
+export type InvoiceCorrection = Omit<S["InvoiceCorrection"], "confirm_extraction"> & { confirm_extraction?: boolean };
 export type InvoiceFieldChanges = S["InvoiceFieldChanges"];
 export type LineItemChange = S["LineItemChange"];
 export type CorrectionOut = S["CorrectionOut"];

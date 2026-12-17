@@ -36,6 +36,34 @@ def _corrected_fields(session: Session, invoice_id: uuid.UUID) -> set[str]:
     return set(rows)
 
 
+# Correction-history field name written when a person confirms the extraction flags without changing a value.
+EXTRACTION_CONFIRMED = "extraction_review"
+# Extraction reasons that name fields ("uncertain fields: total, tax"). Only those fields' corrections clear them.
+_FIELD_REASON_PREFIXES = ("uncertain fields: ", "values not found in source text: ")
+
+
+def open_review_reasons(reasons: list[str], corrected: set[str]) -> list[str]:
+    """Extraction reasons still open after corrections.
+
+    A field-specific reason loses the fields a person corrected (and disappears when none are left).
+    Invoice-wide reasons (ambiguous boundaries, truncated input, LLM fallback) stay until a person
+    explicitly confirms the extraction (EXTRACTION_CONFIRMED), which also clears the field reasons.
+    """
+    if EXTRACTION_CONFIRMED in corrected:
+        return []
+    touched = {f.split("[", 1)[0] for f in corrected}  # "line_items[3]" -> "line_items"
+    out = []
+    for reason in reasons:
+        prefix = next((p for p in _FIELD_REASON_PREFIXES if reason.startswith(p)), None)
+        if prefix is None:
+            out.append(reason)
+            continue
+        left = [f for f in reason[len(prefix) :].split(", ") if f and f not in touched]
+        if left:
+            out.append(prefix + ", ".join(left))
+    return out
+
+
 def build_input(invoice: Invoice, lines: list[InvoiceLineItem], corrected: set[str]) -> InvoiceInput:
     """Map a stored invoice to rule input. Extraction context is dropped for fields a person corrected."""
     raw = invoice.raw_extraction or {}
@@ -64,8 +92,7 @@ def build_input(invoice: Invoice, lines: list[InvoiceLineItem], corrected: set[s
         raw_values=raw_values,
         ungrounded_fields=ungrounded,
         date_ambiguous=bool(raw.get("date_ambiguous")) and "invoice_date" not in corrected,
-        # Any correction means a person has reviewed the invoice: extraction flags no longer apply.
-        extraction_review_reasons=[] if corrected else list(raw.get("review_reasons") or []),
+        extraction_review_reasons=open_review_reasons(list(raw.get("review_reasons") or []), corrected),
     )
 
 

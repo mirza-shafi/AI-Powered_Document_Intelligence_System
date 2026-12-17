@@ -679,6 +679,12 @@ export interface components {
         /** InvoiceCorrection */
         InvoiceCorrection: {
             changes?: components["schemas"]["InvoiceFieldChanges"];
+            /**
+             * Confirm Extraction
+             * @description A person checked the extraction flags (ambiguous boundaries, truncated input, uncertain values) and the values as shown are right. Clears EXTRACTION_NEEDS_REVIEW; recorded in correction history.
+             * @default false
+             */
+            confirm_extraction: boolean;
             /** Corrected By */
             corrected_by?: string | null;
             /** Line Items */

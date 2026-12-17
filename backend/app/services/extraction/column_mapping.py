@@ -128,7 +128,8 @@ def _number(
             return Decimal(raw), False
         except InvalidOperation:
             return None, True
-    return parse_amount(raw)
+    value, ambiguous = parse_amount(raw)
+    return value, ambiguous or value is None  # a printed value that cannot be read is uncertain, not empty
 
 
 def map_sheet(table: SheetTable) -> MappingResult:

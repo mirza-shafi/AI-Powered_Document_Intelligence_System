@@ -217,6 +217,45 @@ def test_duplicate_invoice_across_documents(api) -> None:
     assert api.client.get(f"/api/v1/documents/{first['document_id']}/validation-errors").json()["total"] == 0
 
 
+def test_correcting_the_original_clears_the_copy_duplicate_flag(api) -> None:
+    first = upload_one(api, csv_file("orig.csv", CSV_OK))
+    api.run(first["job_id"])
+    second = upload_one(api, csv_file("copy.csv", CSV_OK + "\n"))
+    assert api.run(second["job_id"]).status == "requires_review"
+
+    original = api.client.get(f"/api/v1/documents/{first['document_id']}/invoices").json()[0]
+    r = api.client.patch(
+        f"/api/v1/invoices/{original['id']}",
+        json={"version": original["version"], "changes": {"invoice_number": original["invoice_number"] + "-A"}},
+    )
+    assert r.status_code == 200, r.text
+    # The copy of that invoice in the other document is no longer a duplicate; the other copy still is.
+    errs = api.client.get(f"/api/v1/documents/{second['document_id']}/validation-errors").json()["items"]
+    assert len(errs) == 1 and errs[0]["rule_code"] == "DUPLICATE_INVOICE"
+    events = api.client.get(f"/api/v1/documents/{second['document_id']}/history?page_size=100").json()["items"]
+    assert "invoice_revalidated" in [e["event"] for e in events]
+
+
+def test_unrelated_correction_keeps_extraction_flags_until_confirmed(api) -> None:
+    # "1,000" and "1,100" read as thousands but could be 1.000 / 1.100: flagged uncertain at extraction.
+    body = CSV_HEADER + 'INV-7301,2026-01-15,Northwind Paper Co,Example Retail,"1,000",100,"1,100",USD\n'
+    item = upload_one(api, csv_file("flags.csv", body))
+    assert api.run(item["job_id"]).status == "requires_review"
+    inv = api.client.get(f"/api/v1/documents/{item['document_id']}/invoices").json()[0]
+    url = f"/api/v1/invoices/{inv['id']}"
+
+    other = api.client.patch(url, json={"version": inv["version"], "changes": {"customer_name": "Example Retail Ltd"}})
+    assert other.status_code == 200, other.text
+    codes = [e["rule_code"] for e in other.json()["validation_errors"]]
+    assert "EXTRACTION_NEEDS_REVIEW" in codes and other.json()["requires_review"] is True
+
+    confirmed = api.client.patch(url, json={"version": other.json()["version"], "confirm_extraction": True})
+    assert confirmed.status_code == 200, confirmed.text
+    assert confirmed.json()["requires_review"] is False
+    fields = [c["field_name"] for c in api.client.get(f"{url}/corrections").json()["items"]]
+    assert fields == ["customer_name", "extraction_review"]
+
+
 def test_list_filters_and_pagination(api) -> None:
     for i in range(3):
         upload_one(api, csv_file(f"list_{i}.csv", CSV_OK + "\n" * i))

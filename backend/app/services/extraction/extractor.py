@@ -145,6 +145,7 @@ class InvoiceExtractor:
             model=self._provider.model,
             schema=INVOICE_JSON_SCHEMA,
             messages=messages,
+            variant=getattr(self._provider, "cache_variant", ""),
         )
         cached = self._cache.get(key)
         parsed: LlmInvoice | None = None
@@ -186,7 +187,8 @@ class InvoiceExtractor:
                     parsed = self._parse(content)
                 except ValidationError as exc:
                     raise LlmError("LLM_BAD_OUTPUT", "Model output failed validation after one repair retry") from exc
-            assert content is not None
+            if content is None:  # unreachable: every path above sets it or raises
+                raise LlmError("LLM_BAD_OUTPUT", "Model returned no content")
             self._cache.set(key, content, self._settings.llm_cache_ttl_seconds)
 
         invoice = ground(to_extracted(parsed, unit.pages), dict(pages))
@@ -195,9 +197,11 @@ class InvoiceExtractor:
             reasons.append("input truncated to LLM_MAX_INPUT_CHARS")
         if unit.ambiguous:
             reasons.append("invoice boundaries were ambiguous")
+        elif unit.resolved_by == "llm":
+            reasons.append("invoice boundaries were decided by the LLM fallback")
         if invoice.ungrounded_fields:
             reasons.append("values not found in source text: " + ", ".join(sorted(invoice.ungrounded_fields)))
-        uncertain = sorted(f for f in invoice.uncertain_fields if f in HEADER_FIELDS)
+        uncertain = sorted(f for f in invoice.uncertain_fields if f in HEADER_FIELDS or f == "line_items")
         if uncertain:
             reasons.append("uncertain fields: " + ", ".join(uncertain))
         log.info(

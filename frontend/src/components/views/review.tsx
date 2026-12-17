@@ -377,6 +377,7 @@ function InvoiceForm({
   const summaryRef = useRef<HTMLDivElement>(null);
 
   const pending = buildCorrection(invoice, draft);
+  const needsExtractionReview = (invoice.validation_errors ?? []).some((e) => e.rule_code === "EXTRACTION_NEEDS_REVIEW");
   const errorList = Object.entries(errors);
 
   function setField(f: HeaderField, v: string) {
@@ -480,12 +481,25 @@ function InvoiceForm({
 
       {showOriginal && <OriginalPreview invoice={invoice} />}
 
-      {invoice.review_reasons && invoice.review_reasons.length > 0 && (
-        <ul className="list-inside list-disc rounded-md border border-warning/30 bg-warning-background px-3 py-2 text-[13px] text-warning-foreground">
-          {invoice.review_reasons.map((r) => (
-            <li key={r}>{r}</li>
-          ))}
-        </ul>
+      {needsExtractionReview && invoice.review_reasons && invoice.review_reasons.length > 0 && (
+        <div className="rounded-md border border-warning/30 bg-warning-background px-3 py-2 text-[13px] text-warning-foreground">
+          <p className="font-medium">Flagged at extraction</p>
+          <ul className="mt-1 list-inside list-disc">
+            {invoice.review_reasons.map((r) => (
+              <li key={r}>{r}</li>
+            ))}
+          </ul>
+          <p className="mt-1.5">Correcting a flagged field clears its flag. Flags about the whole invoice need your confirmation.</p>
+          <label className="mt-2 flex cursor-pointer items-center gap-2 font-medium text-foreground">
+            <input
+              type="checkbox"
+              checked={draft.confirmExtraction}
+              onChange={(e) => setDraft((d) => ({ ...d, confirmExtraction: e.target.checked }))}
+              className="size-4 accent-button-primary"
+            />
+            I checked these flags against the document
+          </label>
+        </div>
       )}
 
       {(errorList.length > 0 || formError) && (
@@ -656,8 +670,8 @@ function InvoiceForm({
   );
 }
 
-function countChanges(body: { changes?: object; line_items?: unknown[] }): number {
-  return Object.keys(body.changes ?? {}).length + (body.line_items?.length ?? 0);
+function countChanges(body: { changes?: object; line_items?: unknown[]; confirm_extraction?: boolean }): number {
+  return Object.keys(body.changes ?? {}).length + (body.line_items?.length ?? 0) + (body.confirm_extraction ? 1 : 0);
 }
 
 function labelFor(key: string, lines: DraftLine[]): string {

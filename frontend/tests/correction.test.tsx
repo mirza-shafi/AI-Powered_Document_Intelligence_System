@@ -115,6 +115,49 @@ describe("correction flow", () => {
     expect(onSaved.mock.calls[0][0]).toMatchObject({ version: 4, requires_review: false });
   });
 
+  it("confirms extraction flags without changing a value", async () => {
+    const flagged = invoice({
+      total: "110.0000",
+      review_reasons: ["invoice boundaries were ambiguous"],
+      validation_errors: [
+        {
+          id: 2,
+          invoice_id: ID,
+          line_item_id: null,
+          rule_code: "EXTRACTION_NEEDS_REVIEW",
+          severity: "error",
+          field: null,
+          message: "Extraction flagged this invoice: invoice boundaries were ambiguous",
+          expected: null,
+          actual: null,
+          created_at: "2026-03-02T10:00:00Z",
+        },
+      ],
+    });
+    const { calls } = stubFetch([
+      { match: /corrections/, body: emptyCorrections },
+      { match: /\/api\/v1\/invoices\/[^/?]+$/, body: flagged },
+      {
+        method: "PATCH",
+        match: /\/api\/v1\/invoices\/[^/?]+$/,
+        body: invoice({ total: "110.0000", version: 4, requires_review: false, validation_errors: [] }),
+      },
+    ]);
+    const user = userEvent.setup();
+    render(<InvoiceEditor invoiceId={ID} />);
+
+    const save = await screen.findByRole("button", { name: "Save and revalidate" });
+    expect(save).toBeDisabled();
+    await user.click(screen.getByLabelText("I checked these flags against the document"));
+    expect(save).toBeEnabled();
+    await user.click(save);
+
+    const patch = calls.filter((c) => c.method === "PATCH");
+    expect(patch).toHaveLength(1);
+    expect(patch[0].body).toEqual({ version: 3, confirm_extraction: true });
+    expect(await screen.findByText("Valid")).toBeInTheDocument();
+  });
+
   it("edits, deletes and adds line items", async () => {
     const { calls } = stubFetch([
       { match: /corrections/, body: emptyCorrections },

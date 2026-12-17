@@ -491,6 +491,17 @@ Index: [ADR-001](#adr-001-python-fastapi-backend) · [002](#adr-002-groq-free-ti
   - The reprocess endpoint and corrections take `SELECT … FOR UPDATE` on the document row (corrections lock the document first, then the invoice).
 - **Verification.** Verified by unit tests (500 with request id, CORS and `nosniff`; 411 and 413 readable cross-origin), which fail on the previous code, and an e2e test showing that both a reprocess and a correction wait while another session holds the document lock.
 
+## ADR-065 Corrections clear only the flags they address
+
+- **Context.** Audit findings EXT-4, EXT-5, EXT-7, EXT-10 and EXT-12. Any correction cleared every extraction flag, so fixing a customer-name typo also cleared "uncertain total" and "boundaries ambiguous". Corrections revalidated only the edited invoice, so other invoices sharing the old or new duplicate key kept stale flags. Invoice splits decided by the LLM fallback were not sent to review. The delimiter neutraliser missed `< /document>`. The LLM cache key ignored the structured-output mode.
+- **Choice.**
+  - Field flags ("uncertain fields: …", "values not found in source text: …") lose only the fields that were corrected. Invoice-wide flags stay until the reviewer sends `confirm_extraction: true` (a checkbox in the review editor), which is written to correction history as `extraction_review`.
+  - When a correction changes the duplicate key, every other invoice with the old or new key (up to 50, documents not being processed) is revalidated, their documents' status is updated, and an `invoice_revalidated` event is written.
+  - Units split by the LLM boundary fallback get the reason "invoice boundaries were decided by the LLM fallback". Uncertain line items from the model are included in the reasons.
+  - The neutraliser matches `<\s*/?\s*(document|page)`. The cache key includes the provider's structured-output mode (key prefix `llm:v2`, so older cache entries are not reused).
+  - Production `assert`s in the pipeline and extractor are replaced by explicit failures; a printed spreadsheet value that cannot be read is marked uncertain instead of becoming empty.
+- **Verification.** Unit tests (reason scoping, delimiter variants, LLM-decided split, cache key) and e2e tests (unrelated correction keeps the flag until confirmed; correcting the original clears the copy's duplicate flag); frontend test for the confirm checkbox.
+
 ## Assumptions
 
 Agreed in the Phase 1 review.

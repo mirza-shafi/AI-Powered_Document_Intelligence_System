@@ -24,6 +24,7 @@ const EVENTS = [
   "job_requires_review",
   "job_failed",
   "invoice_corrected",
+  "invoice_revalidated",
 ];
 
 export function HistoryView() {

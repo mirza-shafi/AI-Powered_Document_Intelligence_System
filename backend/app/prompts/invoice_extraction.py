@@ -48,7 +48,8 @@ BOUNDARY_JSON_SCHEMA: dict = {
     "additionalProperties": False,
 }
 
-_DELIMITER_TAG = re.compile(r"</?\s*(document|page)\b[^>]*>", re.IGNORECASE)
+# Also "< /document>" and "</ page>": whitespace is allowed on either side of the slash.
+_DELIMITER_TAG = re.compile(r"<\s*/?\s*(document|page)\b[^>]*>", re.IGNORECASE)
 
 
 def neutralize_delimiters(text: str) -> str:

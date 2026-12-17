@@ -92,7 +92,11 @@ def run_job(session: Session, job_id: uuid.UUID, settings: Settings, deps: Pipel
         log.info("job not claimable; skipped", extra={"job_id": str(job_id)})
         return JobOutcome("skipped")
     document = session.get(Document, job.document_id)
-    assert document is not None  # FK guarantees it
+    if document is None:  # the FK makes this impossible; fail the job rather than crash the worker
+        log.error("job has no document", extra={"job_id": str(job_id)})
+        job.status, job.error_code, job.finished_at = "failed", "INTERNAL_ERROR", jobs.now()
+        session.commit()
+        return JobOutcome("failed", details={"error_code": "INTERNAL_ERROR"})
     previous = document.status
     document.status = "processing"
     jobs.add_history(

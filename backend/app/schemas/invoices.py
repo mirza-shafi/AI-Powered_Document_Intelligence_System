@@ -111,6 +111,11 @@ class InvoiceCorrection(BaseModel):
     line_items: list[LineItemChange] = Field(default_factory=list, max_length=500)
     corrected_by: Annotated[str, StringConstraints(strip_whitespace=True, max_length=128)] | None = None
     reason: Annotated[str, StringConstraints(strip_whitespace=True, max_length=1000)] | None = None
+    confirm_extraction: bool = Field(
+        False,
+        description="A person checked the extraction flags (ambiguous boundaries, truncated input, uncertain "
+        "values) and the values as shown are right. Clears EXTRACTION_NEEDS_REVIEW; recorded in correction history.",
+    )
 
 
 class CorrectionOut(ORM):

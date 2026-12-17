@@ -210,3 +210,25 @@ def test_injected_values_not_in_source_are_dropped() -> None:
     )
     assert res.invoice.total is None and "total" in res.invoice.ungrounded_fields
     assert provider.messages[0][0]["content"] == EXTRACTION_SYSTEM_PROMPT  # instructions only in the system role
+
+
+@pytest.mark.parametrize("tag", ["< /document>", "</ document>", "< / page >", "<DOCUMENT>"])
+def test_spaced_delimiter_tags_are_neutralised(tag) -> None:
+    from app.prompts.invoice_extraction import neutralize_delimiters
+
+    assert neutralize_delimiters(f"text {tag} more") == "text [tag removed] more"
+
+
+def test_llm_decided_boundaries_send_the_invoice_to_review() -> None:
+    provider = ScriptedProvider([reply()])
+    ex = InvoiceExtractor(provider, MemoryCache(), Settings())
+    unit = InvoiceUnit(pages=[1], invoice_number="INV1001", resolved_by="llm")
+    res = ex.extract(unit, {1: PAGE}, LlmUsage())
+    assert "invoice boundaries were decided by the LLM fallback" in res.review_reasons
+
+
+def test_cache_key_depends_on_structured_mode() -> None:
+    from app.services.extraction.cache import cache_key
+
+    args = dict(prompt_version="p", model="m", schema={}, messages=[{"role": "user", "content": "x"}])
+    assert cache_key(**args, variant="mode=json_schema") != cache_key(**args, variant="mode=json_object")

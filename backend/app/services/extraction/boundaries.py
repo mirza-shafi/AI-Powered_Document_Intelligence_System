@@ -231,7 +231,11 @@ def resolve_ambiguous(
             {"role": "user", "content": boundary_user_message(payload)},
         ]
         key = cache_key(
-            prompt_version=BOUNDARY_PROMPT_VERSION, model=provider.model, schema=BOUNDARY_JSON_SCHEMA, messages=messages
+            prompt_version=BOUNDARY_PROMPT_VERSION,
+            model=provider.model,
+            schema=BOUNDARY_JSON_SCHEMA,
+            messages=messages,
+            variant=getattr(provider, "cache_variant", ""),
         )
         starts: list[int] | None = None
         try:

@@ -208,3 +208,25 @@ def test_multiple_injected_errors_all_reported():
     got = set(codes(run(inv)))
     assert {"MISSING_FIELD", "LINE_AMOUNT_MISMATCH", "TOTAL_MISMATCH"} <= got
     assert "SUBTOTAL_MISMATCH" not in got  # 45 + 50 = 95 matches the stated subtotal
+
+
+@pytest.mark.parametrize(
+    "corrected,expected",
+    [
+        (set(), ["uncertain fields: subtotal, total", "invoice boundaries were ambiguous"]),
+        ({"total"}, ["uncertain fields: subtotal", "invoice boundaries were ambiguous"]),
+        ({"subtotal", "total", "customer_name"}, ["invoice boundaries were ambiguous"]),
+        ({"extraction_review"}, []),
+    ],
+)
+def test_corrections_clear_only_the_reasons_they_address(corrected, expected) -> None:
+    from app.services.validation.service import open_review_reasons
+
+    reasons = ["uncertain fields: subtotal, total", "invoice boundaries were ambiguous"]
+    assert open_review_reasons(reasons, corrected) == expected
+
+
+def test_line_item_correction_clears_line_item_uncertainty() -> None:
+    from app.services.validation.service import open_review_reasons
+
+    assert open_review_reasons(["uncertain fields: line_items"], {"line_items[2]"}) == []

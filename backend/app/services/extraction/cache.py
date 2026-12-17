@@ -13,12 +13,17 @@ from abc import ABC, abstractmethod
 log = logging.getLogger(__name__)
 
 
-def cache_key(*, prompt_version: str, model: str, schema: dict, messages: list[dict[str, str]]) -> str:
+def cache_key(
+    *, prompt_version: str, model: str, schema: dict, messages: list[dict[str, str]], variant: str = ""
+) -> str:
+    """`variant` carries provider settings that change the output (structured-output mode)."""
     normalized = [{"role": m["role"], "content": " ".join(m["content"].split())} for m in messages]
     payload = json.dumps(
-        {"p": prompt_version, "m": model, "s": schema, "in": normalized}, sort_keys=True, ensure_ascii=False
+        {"p": prompt_version, "m": model, "v": variant, "s": schema, "in": normalized},
+        sort_keys=True,
+        ensure_ascii=False,
     )
-    return "llm:v1:" + hashlib.sha256(payload.encode()).hexdigest()
+    return "llm:v2:" + hashlib.sha256(payload.encode()).hexdigest()
 
 
 class LlmCache(ABC):
