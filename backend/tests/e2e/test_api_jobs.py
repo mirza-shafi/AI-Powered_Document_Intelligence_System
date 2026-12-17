@@ -288,6 +288,41 @@ def test_reprocess_with_corrections_needs_force(api) -> None:
     assert r.status_code == 409 and r.json()["error"]["code"] == "CORRECTIONS_EXIST"
 
 
+def _blocked_by_document_lock(api, doc_id: uuid.UUID, call):
+    """Run `call` in a thread while another session holds the document row lock. Assert it waits,
+    then release the lock and return its response."""
+    import threading
+
+    from sqlalchemy import select
+
+    done: list = []
+    with api.session_factory() as holder:
+        holder.execute(select(Document.id).where(Document.id == doc_id).with_for_update())
+        t = threading.Thread(target=lambda: done.append(call()))
+        t.start()
+        t.join(0.7)
+        assert t.is_alive() and not done, "request did not wait for the document lock"
+        holder.rollback()  # release
+    t.join(10)
+    assert done, "request did not finish after the lock was released"
+    return done[0]
+
+
+def test_correction_and_reprocess_serialise_on_the_document_row(api) -> None:
+    item = upload_one(api, csv_file("lock.csv", CSV_BAD_TOTAL))
+    doc_id = uuid.UUID(item["document_id"])
+    assert api.run(item["job_id"]).status == "requires_review"
+
+    queued = _blocked_by_document_lock(api, doc_id, lambda: api.client.post(f"/api/v1/documents/{doc_id}/reprocess"))
+    assert queued.status_code == 202, queued.text
+    api.run(queued.json()["id"])
+
+    inv = api.client.get(f"/api/v1/documents/{doc_id}/invoices").json()[0]
+    body = {"version": inv["version"], "changes": {"currency": "EUR"}}
+    saved = _blocked_by_document_lock(api, doc_id, lambda: api.client.patch(f"/api/v1/invoices/{inv['id']}", json=body))
+    assert saved.status_code == 200, saved.text
+
+
 def test_correction_history_survives_forced_reprocess(api) -> None:
     from app.models import CorrectionHistory
 

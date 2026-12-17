@@ -60,6 +60,27 @@ def test_unhandled_error_is_generic(client: TestClient) -> None:
     assert "secret" not in r.text and "/app/path" not in r.text and "Traceback" not in r.text
 
 
+def test_unhandled_error_keeps_request_id_cors_and_security_headers(client: TestClient) -> None:
+    r = client.get("/_boom", headers={"Origin": "http://allowed.test", "X-Request-ID": "trace-12345"})
+    assert r.status_code == 500
+    assert r.json()["error"]["request_id"] == "trace-12345"
+    assert r.headers["x-request-id"] == "trace-12345"
+    assert r.headers.get("access-control-allow-origin") == "http://allowed.test"
+    assert r.headers["x-content-type-options"] == "nosniff"
+
+
+@pytest.mark.parametrize("headers,status", [({}, 411), ({"Content-Length": "999999999999"}, 413)])
+def test_upload_guard_errors_are_readable_cross_origin(client: TestClient, headers, status) -> None:
+    r = client.post(
+        "/api/v1/documents",
+        headers={"Origin": "http://allowed.test", "Content-Type": "multipart/form-data; boundary=x", **headers},
+        content=b"" if headers else iter([b""]),
+    )
+    assert r.status_code == status
+    assert r.headers.get("access-control-allow-origin") == "http://allowed.test"
+    assert r.json()["error"]["request_id"] == r.headers["x-request-id"]
+
+
 def test_cors_allows_only_configured_origin(client: TestClient) -> None:
     pre = {"Access-Control-Request-Method": "GET"}
     ok = client.options("/health", headers={"Origin": "http://allowed.test", **pre})

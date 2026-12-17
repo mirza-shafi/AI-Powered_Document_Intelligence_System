@@ -483,6 +483,14 @@ Index: [ADR-001](#adr-001-python-fastapi-backend) · [002](#adr-002-groq-free-ti
 - **Not done.** FE-8 (download is buffered in memory) is unchanged. Errors announced twice (toast and alert) and the colour-contrast notes are not addressed.
 - **Verification.** Verified: lint, typecheck, API type check, 20 of 20 unit tests (new: status 404 shown and polling stopped, upload cancel, abort on leaving, stale search results hidden, `onSaved` called), production build. Browser check: see `test_results.md`.
 
+## ADR-064 Error responses keep CORS and request id; corrections and reprocess lock the document
+
+- **Context.** Audit findings API-3, API-4 and API-5. Unhandled exceptions were turned into 500s by Starlette's outermost handler, after the request id was reset and outside CORS, so the browser saw an opaque failure with no `request_id`. The upload size guard's 411/413 also ran outside CORS. A reprocess could be queued between a correction's status check and its commit.
+- **Choice.**
+  - Middleware order is CORS (outermost), then request context, then the upload guard. The request-context middleware turns an unhandled exception into the generic 500 itself, so it keeps the request id and security headers. One error builder (`core/errors.error_response`) replaces the duplicate in `main.py`.
+  - The reprocess endpoint and corrections take `SELECT … FOR UPDATE` on the document row (corrections lock the document first, then the invoice).
+- **Verification.** Verified by unit tests (500 with request id, CORS and `nosniff`; 411 and 413 readable cross-origin), which fail on the previous code, and an e2e test showing that both a reprocess and a correction wait while another session holds the document lock.
+
 ## Assumptions
 
 Agreed in the Phase 1 review.

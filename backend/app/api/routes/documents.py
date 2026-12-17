@@ -38,8 +38,8 @@ router = APIRouter(prefix="/api/v1/documents", tags=["documents"])
 NOT_FOUND = {404: {"model": ErrorResponse, "description": "Document not found"}}
 
 
-def _get(db, document_id: uuid.UUID) -> Document:
-    document = db.get(Document, document_id)
+def _get(db, document_id: uuid.UUID, *, lock: bool = False) -> Document:
+    document = db.get(Document, document_id, with_for_update=lock)
     if document is None:
         raise AppError("NOT_FOUND", "Document not found", 404)
     return document
@@ -262,7 +262,9 @@ def reprocess(
         Query(description="Also allow completed documents and replace corrected invoices (correction history is kept)"),
     ] = False,
 ) -> JobOut:
-    document = _get(db, document_id)
+    # Row lock until enqueue commits: a correction (which takes the same lock) cannot land between the
+    # status/corrections check and the new job, so a non-forced reprocess never discards a fresh correction.
+    document = _get(db, document_id, lock=True)
     if document.status in jobs.ACTIVE_STATUSES:
         raise AppError("JOB_ACTIVE", "The document is already queued or processing", 409)
     if document.status == "completed" and not force:

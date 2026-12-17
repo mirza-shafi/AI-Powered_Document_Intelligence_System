@@ -13,7 +13,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.router import api_router
 from app.core.config import Settings, get_settings
-from app.core.errors import register_exception_handlers
+from app.core.errors import error_response, internal_error_response, register_exception_handlers
 from app.core.logging import configure_logging, request_id_ctx
 from app.services.search.embedder import get_embedder
 
@@ -22,13 +22,6 @@ logger = logging.getLogger("app.request")
 # Accept a caller-supplied request id only if it is short and safe to log.
 _SAFE_REQUEST_ID = re.compile(r"^[A-Za-z0-9._-]{8,64}$")
 _DOCS_PATHS = ("/docs", "/redoc", "/openapi.json")
-
-
-def _error_response(status: int, code: str, message: str) -> Response:
-    from fastapi.responses import JSONResponse
-
-    body = {"error": {"code": code, "message": message, "request_id": request_id_ctx.get()}}
-    return JSONResponse(status_code=status, content={"error": {k: v for k, v in body["error"].items() if v}})
 
 
 def _warm_embedder(settings: Settings) -> None:
@@ -67,14 +60,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         lifespan=lifespan,
     )
 
-    app.add_middleware(
-        CORSMiddleware,
-        allow_origins=settings.cors_origins,
-        allow_credentials=False,
-        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
-        allow_headers=["Content-Type", "X-Request-ID"],
-        expose_headers=["X-Request-ID"],
-    )
+    # Middleware runs outermost-last-added: CORS -> request_context -> upload_size_guard -> routes.
+    # CORS is outermost so every response, including 411/413 and 500, carries the CORS headers and the
+    # browser can read the error body instead of reporting an opaque network failure.
 
     upload_limit = settings.max_upload_bytes * settings.max_files_per_upload + 1024 * 1024  # + multipart overhead
 
@@ -84,9 +72,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if request.method == "POST" and request.url.path.rstrip("/") == "/api/v1/documents":
             length = request.headers.get("content-length")
             if length is None:
-                return _error_response(411, "LENGTH_REQUIRED", "Content-Length header is required for uploads")
+                return error_response(411, "LENGTH_REQUIRED", "Content-Length header is required for uploads")
             if not length.isdigit() or int(length) > upload_limit:
-                return _error_response(413, "PAYLOAD_TOO_LARGE", "Upload exceeds the allowed total size")
+                return error_response(413, "PAYLOAD_TOO_LARGE", "Upload exceeds the allowed total size")
         return await call_next(request)
 
     @app.middleware("http")
@@ -97,7 +85,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         start = time.perf_counter()
         status = 500
         try:
-            response = await call_next(request)
+            try:
+                response = await call_next(request)
+            except Exception as exc:
+                # Built here, inside the request context, so the 500 keeps its request_id and the
+                # security headers below (Starlette's outer error handler would run after the reset).
+                response = internal_error_response(exc)
             status = response.status_code
         finally:
             logger.info(
@@ -120,6 +113,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 # JSON API: nothing to load or frame. Swagger UI needs its CDN assets, so it is exempt.
                 response.headers["Content-Security-Policy"] = "default-src 'none'; frame-ancestors 'none'"
         return response
+
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.cors_origins,
+        allow_credentials=False,
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
+        allow_headers=["Content-Type", "X-Request-ID"],
+        expose_headers=["X-Request-ID"],
+    )
 
     register_exception_handlers(app)
     app.include_router(api_router)

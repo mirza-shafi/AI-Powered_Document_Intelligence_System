@@ -46,11 +46,15 @@ def _line_summary(li: InvoiceLineItem) -> str:
 
 
 def apply_correction(session: Session, invoice_id: uuid.UUID, body: InvoiceCorrection, settings: Settings) -> Invoice:
-    invoice = session.get(Invoice, invoice_id, with_for_update=True)
-    if invoice is None:
+    # Lock order: document, then invoice (the reprocess endpoint locks the document too). With the document
+    # locked, a reprocess cannot be queued between the status check below and this commit.
+    document_id = session.scalar(select(Invoice.document_id).where(Invoice.id == invoice_id))
+    if document_id is None:
         raise AppError("NOT_FOUND", "Invoice not found", 404)
-    document = session.get(Document, invoice.document_id)
-    assert document is not None
+    document = session.get(Document, document_id, with_for_update=True)
+    invoice = session.get(Invoice, invoice_id, with_for_update=True, populate_existing=True)
+    if document is None or invoice is None:  # replaced by a reprocess that finished in between
+        raise AppError("NOT_FOUND", "Invoice not found", 404)
     if document.status in jobs.ACTIVE_STATUSES:
         raise AppError("DOCUMENT_BUSY", "The document is being processed; try again when it finishes", 409)
     if body.version != invoice.version:
