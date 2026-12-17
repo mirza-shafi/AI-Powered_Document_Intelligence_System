@@ -67,7 +67,8 @@ const api = async (p, init) => (await fetch(API + p, init)).json();
     const stats = await api("/api/v1/stats");
     await page.goto(BASE + "/", { waitUntil: "networkidle" });
     await page.getByRole("heading", { level: 1, name: "Overview" }).waitFor();
-    const card = (label) => page.locator(`a:has(p:text-is("${label}")), div:has(> div > p:text-is("${label}"))`).first();
+    // The label is a direct child of the card (a link when it has a destination, a div otherwise).
+    const card = (label) => page.locator(`a:has(> p:text-is("${label}")), div:has(> p:text-is("${label}"))`).first();
     const val = async (label) => (await card(label).locator("p.tabular-nums").first().innerText()).replace(/,/g, "");
     const pairs = [
       ["Total Documents", stats.documents_total],
@@ -97,7 +98,7 @@ const api = async (p, init) => (await fetch(API + p, init)).json();
   });
 
   // ---------- Sidebar ----------
-  await check("Sidebar: collapse animates to 0 width, main grows, state persists after reload", async () => {
+  await check("Sidebar: collapses to a 64px icon rail, main grows, links stay usable, state persists", async () => {
     await page.goto(BASE + "/documents", { waitUntil: "networkidle" });
     const aside = page.locator("#app-sidebar");
     const mainW0 = await page.locator("#main").evaluate((e) => e.getBoundingClientRect().width);
@@ -106,12 +107,13 @@ const api = async (p, init) => (await fetch(API + p, init)).json();
     await page.waitForTimeout(400);
     const w = await aside.evaluate((e) => e.getBoundingClientRect().width);
     const mainW1 = await page.locator("#main").evaluate((e) => e.getBoundingClientRect().width);
-    assert(w === 0, `collapsed width ${w}`);
-    assert(mainW1 > mainW0 + 200, `main did not grow (${mainW0} -> ${mainW1})`);
-    assert(await aside.evaluate((e) => e.inert), "collapsed sidebar is not inert");
+    assert(w === 64, `collapsed width ${w}`);
+    assert(mainW1 > mainW0 + 150, `main did not grow (${mainW0} -> ${mainW1})`);
+    const railLinks = await aside.getByRole("link").count();
+    assert(railLinks === 8 && (await aside.getByRole("link", { name: "Search", exact: true }).isVisible()), `rail links ${railLinks}`);
     await page.reload({ waitUntil: "networkidle" });
     const w2 = await aside.evaluate((e) => e.getBoundingClientRect().width);
-    assert(w2 === 0, `after reload width ${w2}`);
+    assert(w2 === 64, `after reload width ${w2}`);
     await page.getByRole("button", { name: "Expand sidebar" }).click();
     await page.waitForTimeout(400);
     assert((await aside.evaluate((e) => e.getBoundingClientRect().width)) === 248, "did not re-expand");
@@ -426,7 +428,7 @@ const api = async (p, init) => (await fetch(API + p, init)).json();
   await check("Mobile 390px: drawer opens, Escape + backdrop + link close it, scroll lock, no overflow", async () => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(BASE + "/documents", { waitUntil: "networkidle" });
-    const toggle = page.getByRole("button", { name: /sidebar/ });
+    const toggle = page.getByRole("button", { name: "Open navigation" });
     await toggle.click();
     const drawer = page.getByRole("dialog", { name: "Navigation" });
     await drawer.waitFor();

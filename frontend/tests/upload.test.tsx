@@ -80,6 +80,27 @@ describe("upload flow", () => {
     );
   });
 
+  it("shows a busy Uploading… button and blocks a second submit until the server answers", async () => {
+    stubFetch([]);
+    let finish: (r: UploadResponse) => void = () => {};
+    const upload = vi.fn(() => new Promise<UploadResponse>((resolve) => (finish = resolve)));
+    const user = userEvent.setup();
+    render(<UploadView upload={upload} />);
+
+    await user.upload(screen.getByLabelText("Choose files to upload"), [pdf()]);
+    await user.click(screen.getByRole("button", { name: "Upload 1 file" }));
+
+    const busy = screen.getByRole("button", { name: /Uploading…/ });
+    expect(busy).toBeDisabled();
+    expect(busy).toHaveAttribute("aria-busy", "true");
+    await user.click(busy);
+    expect(upload).toHaveBeenCalledTimes(1);
+
+    // Once the server answers, the busy state ends.
+    finish({ accepted: 0, rejected: 1, items: [] } as unknown as UploadResponse);
+    await waitFor(() => expect(screen.queryByRole("button", { name: /Uploading…/ })).not.toBeInTheDocument());
+  });
+
   it("shows per-file reasons when the server rejects the upload", async () => {
     stubFetch([]);
     const upload = vi.fn(async () => {
