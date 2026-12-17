@@ -52,7 +52,7 @@ def iter_image_pages(path: Path, engine: OcrEngine, *, max_pixels: int, max_fram
                 return  # later frames of a damaged TIFF cannot be located reliably
             dpi = _frame_dpi(frame)
             try:
-                cleaned, info = preprocess(arr, dpi=dpi)
+                cleaned, info = preprocess(arr, dpi=dpi, max_pixels=max_pixels)
                 del arr
                 result.details.update(source_dpi=dpi, scale=round(info.scale, 2), skew_deg=info.skew_deg)
                 ocr = engine.recognize_array(cleaned)

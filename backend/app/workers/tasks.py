@@ -21,6 +21,8 @@ def ping() -> str:
 
 
 def _deps():
+    from celery.exceptions import SoftTimeLimitExceeded
+
     from app.services.document_processing.rapidocr_engine import get_ocr_engine
     from app.services.extraction.cache import ValkeyCache
     from app.services.extraction.llm import GroqProvider
@@ -35,6 +37,7 @@ def _deps():
         provider_factory=lambda: GroqProvider(settings) if settings.groq_configured else None,
         embedder=get_embedder(settings.embedding_model, settings.embedding_batch_size),
         vector_store=PgVectorStore(),
+        timeout_errors=(SoftTimeLimitExceeded,),
     )
 
 

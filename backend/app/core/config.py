@@ -62,6 +62,15 @@ class Settings(BaseSettings):
     job_retry_delay_seconds: int = Field(60, ge=1)  # transient failures, e.g. LLM rate limit
     # A processing job whose heartbeat is older than this is treated as stuck (worker died).
     job_stale_after_seconds: int = Field(900, ge=60)
+    # One pipeline run may take this long before it is stopped and failed with PROCESSING_TIMEOUT.
+    # The default fits the measured worst case (1,000 pages with every page OCRed plus LLM extraction of
+    # every invoice at the free-tier rate) and stays below the broker visibility timeout (6 h).
+    job_soft_time_limit_seconds: int = Field(18_000, ge=60, le=20_000)
+    # Hard kill this long after the soft limit, if the soft limit could not interrupt native code.
+    job_hard_time_limit_grace_seconds: int = Field(600, ge=30, le=1_200)
+    # Worker processes are replaced after this many tasks or once resident memory passes this (KiB).
+    worker_max_tasks_per_child: int = Field(100, ge=1)
+    worker_max_memory_per_child_kb: int = Field(2_500_000, ge=200_000)
     api_max_page_size: int = Field(100, ge=10, le=1000)
 
     # Validation and cross-verification

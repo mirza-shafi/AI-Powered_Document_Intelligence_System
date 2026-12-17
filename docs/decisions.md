@@ -460,6 +460,17 @@ Index: [ADR-001](#adr-001-python-fastapi-backend) · [002](#adr-002-groq-free-ti
 - **Trade-off.** Detached rows are in the database but not yet listed by any endpoint; `GET /invoices/{id}/corrections` covers current invoices only.
 - **Verification.** Verified by e2e test: after a correction and a forced reprocess, the row remains with `invoice_id` NULL and the old invoice number, and `has_corrections` is false. Schema parity and the downgrade/upgrade cycle pass in `test_migration_cycle.py`.
 
+## ADR-062 Time limits, worker recycling and pixel caps
+
+- **Context.** Audit findings DP-2, DP-3 and DP-5. A file that hangs MuPDF or OpenCV held a worker process forever; a PDF page with a huge MediaBox was rendered at full OCR DPI (a 200-inch page at 200 DPI is 1.6 gigapixels); image preprocessing could upscale 3x per side after the 60-megapixel check.
+- **Choice.**
+  - Celery soft limit `JOB_SOFT_TIME_LIMIT_SECONDS` (default 5 h) and a hard limit 10 minutes later. The default fits the measured worst case: 1,000 pages took 11 minutes with 128 OCR pages (about 4.9 s per OCR page, so about 81 minutes if every page were scanned), and the LLM ran at 4.63 units per minute (725 invoices is about 157 minutes). Soft plus grace stays below the 6 h visibility timeout. The soft limit fails the job with `PROCESSING_TIMEOUT` and no retry.
+  - `worker_max_tasks_per_child` 100 and `worker_max_memory_per_child` 2.5 GB (the benchmark peaked at 1.5 GB resident).
+  - PDF pages are rendered at a lower DPI when needed so the bitmap stays within `MAX_IMAGE_PIXELS`; below 50 DPI the page is recorded as `IMAGE_TOO_LARGE` instead of being OCRed.
+  - Upscaling in preprocessing never grows an image past `MAX_IMAGE_PIXELS`.
+- **Trade-off.** A genuine job longer than 5 h fails instead of finishing; the limit is configurable.
+- **Verification.** Unit tests for the render DPI, the oversized page and the upscale cap; e2e test that a timeout exception fails the job once with `PROCESSING_TIMEOUT`. The Celery limit itself was checked only by reading the loaded configuration (18000 / 18600 / 100 / 2500000); no task was run into the real limit.
+
 ## Assumptions
 
 Agreed in the Phase 1 review.

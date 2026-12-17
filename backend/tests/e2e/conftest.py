@@ -85,7 +85,7 @@ class ApiHarness:
         self.dispatched: list[str] = dispatched
         self.provider = None
 
-    def run(self, job_id: str, provider=None, cache=None, provider_factory=None, embedder=None):
+    def run(self, job_id: str, provider=None, cache=None, provider_factory=None, embedder=None, timeout_errors=()):
         from app.services.extraction.cache import MemoryCache
         from app.services.pipeline import PipelineDeps, run_job
         from app.services.search.vector_store import PgVectorStore
@@ -96,6 +96,7 @@ class ApiHarness:
             provider_factory or (lambda: provider),
             embedder=embedder,
             vector_store=PgVectorStore(),
+            timeout_errors=timeout_errors,
         )
         with self.session_factory() as s:
             return run_job(s, uuid.UUID(job_id), self.settings, deps)

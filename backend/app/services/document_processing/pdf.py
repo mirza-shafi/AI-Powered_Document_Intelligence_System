@@ -36,6 +36,8 @@ GARBAGE_MAX_RATIO = 0.10
 IMAGE_DOMINATED = 0.5
 THIN_TEXT_CHARS = 200
 THIN_TEXT_COVERAGE = 0.05
+# Below this, a page is too large to render within the pixel budget and is reported, not OCRed.
+MIN_RENDER_DPI = 50
 
 
 def _page_metrics(page: pymupdf.Page, text: str) -> dict[str, float]:
@@ -67,11 +69,25 @@ def choose_method(metrics: dict[str, float], min_text_chars: int) -> str:
     return "digital"
 
 
-def _ocr_page(page: pymupdf.Page, engine: OcrEngine, dpi: int, result: PageResult) -> None:
+def render_dpi(page_rect: pymupdf.Rect, dpi: int, max_pixels: int) -> int:
+    """The DPI to render at so the page stays within max_pixels (a 200-inch page at 200 DPI is 1.6 GP)."""
+    area_px = (page_rect.width / 72 * dpi) * (page_rect.height / 72 * dpi)
+    if area_px <= max_pixels:
+        return dpi
+    return int(dpi * (max_pixels / area_px) ** 0.5)
+
+
+def _ocr_page(page: pymupdf.Page, engine: OcrEngine, dpi: int, result: PageResult, max_pixels: int) -> None:
+    dpi = render_dpi(page.rect, dpi, max_pixels)
+    if dpi < MIN_RENDER_DPI:
+        # So large that even a coarse render would exceed the budget; text at this scale is unreadable anyway.
+        result.error_code = ErrorCode.IMAGE_TOO_LARGE.value
+        result.error_message = "Page is too large to OCR"
+        return
     pix = page.get_pixmap(dpi=dpi, colorspace=pymupdf.csGRAY, alpha=False)
     try:
         arr = np.frombuffer(pix.samples, dtype=np.uint8).reshape(pix.height, pix.width)
-        cleaned, info = preprocess(arr, dpi=dpi)
+        cleaned, info = preprocess(arr, dpi=dpi, max_pixels=max_pixels)
     finally:
         del pix
     result.details.update(render_dpi=dpi, skew_deg=info.skew_deg)
@@ -110,6 +126,7 @@ def iter_pdf_pages(
     max_pages: int,
     ocr_dpi: int,
     min_text_chars: int,
+    max_pixels: int,
 ) -> Iterator[PageResult]:
     """Yield one PageResult per page. Page-level failures are recorded on the page, not raised."""
     total = pdf_page_count(path)
@@ -132,7 +149,7 @@ def iter_pdf_pages(
                     if result.method == "digital":
                         result.text = text
                     else:
-                        _ocr_page(page, engine, ocr_dpi, result)
+                        _ocr_page(page, engine, ocr_dpi, result, max_pixels)
                     del page
                 except OcrError as exc:
                     result.method = "ocr"

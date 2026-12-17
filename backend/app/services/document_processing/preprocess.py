@@ -34,12 +34,17 @@ def _to_gray(img: np.ndarray) -> np.ndarray:
     return cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
 
 
-def _upscale_factor(gray: np.ndarray, dpi: float | None) -> float:
+def _upscale_factor(gray: np.ndarray, dpi: float | None, max_pixels: int | None = None) -> float:
     if dpi and dpi > 0:
         factor = TARGET_MIN_DPI / dpi
     else:
         factor = MIN_SHORT_SIDE_PX / min(gray.shape[:2])
-    return float(min(max(factor, 1.0), MAX_UPSCALE))
+    factor = min(max(factor, 1.0), MAX_UPSCALE)
+    if max_pixels:
+        # Never grow past the pixel budget the input was checked against (3x per side is 9x the pixels).
+        h, w = gray.shape[:2]
+        factor = min(factor, max(1.0, (max_pixels / (h * w)) ** 0.5))
+    return float(factor)
 
 
 def estimate_skew(gray: np.ndarray) -> float:
@@ -76,10 +81,12 @@ def _rotate(gray: np.ndarray, angle: float) -> np.ndarray:
     return cv2.warpAffine(gray, m, (new_w, new_h), flags=cv2.INTER_CUBIC, borderValue=255)
 
 
-def preprocess(img: np.ndarray, dpi: float | None = None) -> tuple[np.ndarray, PreprocessInfo]:
-    """Return a cleaned grayscale image ready for OCR."""
+def preprocess(
+    img: np.ndarray, dpi: float | None = None, max_pixels: int | None = None
+) -> tuple[np.ndarray, PreprocessInfo]:
+    """Return a cleaned grayscale image ready for OCR. `max_pixels` caps the upscaled size."""
     gray = _to_gray(img)
-    factor = _upscale_factor(gray, dpi)
+    factor = _upscale_factor(gray, dpi, max_pixels)
     if factor > 1.0:
         gray = cv2.resize(gray, None, fx=factor, fy=factor, interpolation=cv2.INTER_CUBIC)
     gray = cv2.medianBlur(gray, 3)  # salt-and-pepper scan noise; cheap enough for 1,000-page runs

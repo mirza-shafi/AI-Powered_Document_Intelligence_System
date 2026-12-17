@@ -514,6 +514,21 @@ def test_transient_infra_error_requeues_then_fails(api) -> None:
     assert "connection refused" not in json.dumps(doc) and "SELECT" not in json.dumps(doc)
 
 
+def test_time_limit_fails_the_job_without_retry(api) -> None:
+    class Timeout(Exception):  # stands in for Celery's SoftTimeLimitExceeded
+        pass
+
+    def slow():
+        raise Timeout()
+
+    item = upload_one(api, csv_file("t.csv", CSV_OK))
+    out = api.run(item["job_id"], provider_factory=slow, timeout_errors=(Timeout,))
+    assert out.status == "failed" and out.details == {"error_code": "PROCESSING_TIMEOUT"}
+    with api.session_factory() as s:
+        job = s.get(ProcessingJob, uuid.UUID(item["job_id"]))
+        assert job.status == "failed" and job.attempts == 1  # attempts were left, but no retry
+
+
 def test_repaired_pdf_is_sent_to_review_with_reason(api, tmp_path):
     """A truncated PDF that MuPDF can still open is processed, but a person is told the file was damaged."""
     whole = write_pdf(tmp_path / "w.pdf", [("text", SynthInvoice(number="INV-7701").lines())]).read_bytes()

@@ -27,6 +27,13 @@ celery_app.conf.update(
     timezone="UTC",
     # Long OCR jobs must not be redelivered while still running; the job claim makes a redelivery a no-op anyway.
     broker_transport_options={"visibility_timeout": 6 * 3600},
+    # A file that hangs a decoder must not hold a worker forever: the soft limit raises inside the task
+    # (the pipeline fails the job with PROCESSING_TIMEOUT); the hard limit kills the process after a grace.
+    task_soft_time_limit=_settings.job_soft_time_limit_seconds,
+    task_time_limit=_settings.job_soft_time_limit_seconds + _settings.job_hard_time_limit_grace_seconds,
+    # Native libraries (MuPDF, OpenCV, ONNX) can keep memory after a large file; recycle processes.
+    worker_max_tasks_per_child=_settings.worker_max_tasks_per_child,
+    worker_max_memory_per_child=_settings.worker_max_memory_per_child_kb,
     # Stuck-job sweep. Runs inside the worker (`-B`), so run exactly one worker with -B.
     beat_schedule={
         "recover-stuck-jobs": {"task": "jobs.recover", "schedule": max(60, _settings.job_stale_after_seconds // 3)},

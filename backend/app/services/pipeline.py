@@ -64,6 +64,9 @@ class PipelineDeps:
     # Semantic-search indexing; skipped when either is None or EMBEDDINGS_ENABLED is false.
     embedder: Embedder | None = None
     vector_store: VectorStore | None = None
+    # Exceptions that mean "the run took too long" (Celery's SoftTimeLimitExceeded in the worker).
+    # The job fails with PROCESSING_TIMEOUT and is not retried: the same file would time out again.
+    timeout_errors: tuple[type[BaseException], ...] = ()
 
 
 def _record_usage(job: ProcessingJob, usage: LlmUsage) -> None:
@@ -119,6 +122,19 @@ def _run_owned(
         return _run_stages(session, job, document, settings, deps, attempt)
     except jobs.JobSuperseded:
         raise
+    except deps.timeout_errors:
+        log.warning("job hit the time limit", extra={"job_id": str(job.id)})
+        session.rollback()
+        jobs.finish(
+            session,
+            job,
+            document,
+            "failed",
+            error_code="PROCESSING_TIMEOUT",
+            error_message="Processing took longer than the allowed time",
+            attempt=attempt,
+        )
+        return JobOutcome("failed", details={"error_code": "PROCESSING_TIMEOUT"})
     except ProcessingError as exc:
         session.rollback()
         jobs.finish(

@@ -23,6 +23,7 @@ def extract_pages(path: Path, file_type: str, settings: Settings, ocr_engine: Oc
             max_pages=settings.max_pdf_pages,
             ocr_dpi=settings.ocr_render_dpi,
             min_text_chars=settings.pdf_min_text_chars,
+            max_pixels=settings.max_image_pixels,
         )
     if file_type in ("jpg", "png", "tiff"):
         return iter_image_pages(

@@ -27,7 +27,15 @@ pytestmark = [
 def _pages(path: Path) -> list[tuple[int, str]]:
     return [
         (p.page_number, p.text)
-        for p in iter_pdf_pages(path, get_ocr_engine(), batch_size=10, max_pages=50, ocr_dpi=200, min_text_chars=30)
+        for p in iter_pdf_pages(
+            path,
+            get_ocr_engine(),
+            batch_size=10,
+            max_pages=50,
+            ocr_dpi=200,
+            min_text_chars=30,
+            max_pixels=60_000_000,
+        )
     ]
 
 

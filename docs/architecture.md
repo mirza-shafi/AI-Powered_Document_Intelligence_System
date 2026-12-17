@@ -96,6 +96,8 @@ stateDiagram-v2
 - A partial unique index on `idempotency_key` (document hash + stage) allows at most one queued or processing job per key, which blocks duplicate processing. [built]
 - Tasks use `acks_late` and `reject_on_worker_lost`, so a worker crash re-delivers the message. [built: config]
 - A sweep at worker start and every `JOB_STALE_AFTER_SECONDS / 3` (Celery beat inside the single worker) re-queues processing jobs whose `heartbeat_at` is older than `JOB_STALE_AFTER_SECONDS`, fails them with `STUCK_JOB` when no attempts are left, and re-sends queued jobs whose message was lost. [built]
+- Every stage commit, a heartbeat after each LLM invoice unit, and the final status write are fenced on the job's attempt number; a worker whose job was re-queued stops without writing (ADR-059). [built]
+- Each run has a soft time limit (`JOB_SOFT_TIME_LIMIT_SECONDS`, failure code `PROCESSING_TIMEOUT`, no retry) and a hard limit 10 minutes later; worker processes are recycled after 100 tasks or 2.5 GB resident memory. OCR renders and upscales stay within `MAX_IMAGE_PIXELS` (ADR-062). [built]
 - Transient failures (database or queue outage, LLM rate limit, timeout or outage) re-queue the job until `JOB_MAX_ATTEMPTS`; the LLM cache means a retry only re-sends failed units. [built]
 
 ## 4. Extraction and validation workflow

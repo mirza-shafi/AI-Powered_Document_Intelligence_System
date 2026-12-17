@@ -100,3 +100,9 @@ def test_preprocess_outputs_grayscale_and_scale() -> None:
     rgb = np.full((300, 400, 3), 255, dtype=np.uint8)
     out, info = preprocess(rgb, dpi=100)
     assert out.ndim == 2 and info.scale == pytest.approx(2.0)
+
+
+def test_upscale_never_exceeds_the_pixel_budget() -> None:
+    gray = np.full((1000, 1000), 255, dtype=np.uint8)  # 1 MP at 70 DPI would be upscaled ~2.9x
+    out, info = preprocess(gray, dpi=70, max_pixels=4_000_000)
+    assert out.shape[0] * out.shape[1] <= 4_000_000 * 1.01 and info.scale == pytest.approx(2.0, abs=0.01)

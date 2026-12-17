@@ -30,7 +30,7 @@ class FakeOcr(OcrEngine):
 
 
 def _iter(path: Path, engine: OcrEngine, **kw):
-    opts = dict(batch_size=2, max_pages=100, ocr_dpi=100, min_text_chars=30) | kw
+    opts = dict(batch_size=2, max_pages=100, ocr_dpi=100, min_text_chars=30, max_pixels=60_000_000) | kw
     return list(iter_pdf_pages(path, engine, **opts))
 
 
@@ -119,3 +119,27 @@ def test_page_limit(tmp_path: Path) -> None:
 )
 def test_choose_method_heuristic(metrics: dict, expected: str) -> None:
     assert choose_method(metrics, min_text_chars=30) == expected
+
+
+def test_render_dpi_keeps_huge_pages_within_the_pixel_budget() -> None:
+    import pymupdf
+
+    from app.services.document_processing.pdf import render_dpi
+
+    a4 = pymupdf.Rect(0, 0, 595, 842)
+    assert render_dpi(a4, 200, 60_000_000) == 200  # normal pages are untouched
+    huge = pymupdf.Rect(0, 0, 200 * 72, 200 * 72)  # 200 x 200 inches
+    dpi = render_dpi(huge, 200, 60_000_000)
+    assert dpi < 200 and (200 * dpi) ** 2 <= 60_000_000
+
+
+def test_page_too_large_to_render_is_reported_not_rendered(tmp_path) -> None:
+    import pymupdf
+
+    path = tmp_path / "huge.pdf"
+    doc = pymupdf.open()
+    doc.new_page(width=14_000, height=14_000)  # blank, so it goes to OCR; ~194 inches per side
+    doc.save(path)
+    engine = FakeOcr()
+    [page] = _iter(path, engine, ocr_dpi=200, max_pixels=1_000_000)
+    assert page.error_code == "IMAGE_TOO_LARGE" and engine.calls == 0
