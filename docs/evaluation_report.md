@@ -72,7 +72,7 @@ The formulas were fixed in Phase 1, before any result existed. The pairing and s
 
 ## Results: labelled dataset
 
-Run: 27 files uploaded over the API, processed by the Celery worker (2 processes, the Compose default), real RapidOCR, real Groq (`openai/gpt-oss-120b`), real validation and MiniLM indexing. Nothing mocked. Upload to last job finished: **500 s**.
+Run: 27 files uploaded over the API, processed by the Celery worker (2 processes, the Compose default), real RapidOCR, real Groq (`openai/gpt-oss-120b`), real validation and MiniLM indexing. Nothing mocked. Upload to last job finished: **500 s**. The numbers below were scored by a second invocation of the script with `--rescore` over the documents that run stored (`results.json` records `"mode": "rescore of an earlier upload"`). The first invocation's scoring step was lost to a cleanup bug fixed in migration `0002`; the rescore made no new uploads or Groq calls, and the processing times and LLM usage are those of the original run (`test_results.md`, "Evaluation run").
 
 ### Extraction
 

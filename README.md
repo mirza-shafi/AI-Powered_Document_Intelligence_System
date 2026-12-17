@@ -2,7 +2,7 @@
 
 Extracts invoice data from PDFs, scans, images, Excel and CSV files, checks the arithmetic, flags records for review, cross-checks PDFs against other PDFs and spreadsheets, and makes everything searchable through a REST API and a web UI.
 
-Built for a 5-day AI Engineer assessment. **Current status: complete (Phases 1 to 5 and a final audit).** Documents are uploaded in the web UI or over HTTP and processed by the Celery worker: text extraction, invoice extraction with Groq, validation and a search index. People can review and correct invoices, search by keyword or meaning, and match invoices between two documents. A seeded synthetic dataset measures accuracy end to end, and a 1,000-page benchmark measures time and memory. See [Current status](#current-status), [docs/evaluation_report.md](docs/evaluation_report.md) and the final audit in [docs/final_audit.md](docs/final_audit.md).
+Built for a 5-day AI Engineer assessment. **Current status: complete (Phases 1 to 5 and a final audit).** Documents are uploaded in the web UI or over HTTP and processed by the Celery worker: text extraction, invoice extraction with Groq, validation and a search index. People can review and correct invoices, search by keyword or meaning, and match invoices between two documents. A seeded synthetic dataset measures accuracy end to end, and a 1,000-page benchmark measures time and memory. See [Current status](#current-status), [docs/evaluation_report.md](docs/evaluation_report.md) and the final audit in [docs/final_audit.md](docs/final_audit.md). The assessment brief itself is not in the repository (it is kept outside it on purpose); there is no `docs/assessment.pdf`.
 
 ## Stack
 
