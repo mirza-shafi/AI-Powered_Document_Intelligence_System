@@ -431,6 +431,14 @@ Index: [ADR-001](#adr-001-python-fastapi-backend) · [002](#adr-002-groq-free-ti
 - **Choice.** `Button` takes `loadingText`. The idle and busy labels are stacked in one grid cell, so the button is as wide as the longer one; the hidden label is `aria-hidden`. `loading` also disables the button and sets `aria-busy`. Download and reprocess guard against double requests per document.
 - **Verification.** Verified: Refresh kept 131 px while showing "Refreshing…"; Search showed "Searching…"; unit test for "Uploading…" and a blocked second submit.
 
+## ADR-059 Fenced job ownership and heartbeats during LLM extraction
+
+- **Context.** Audit finding DP-1. The invoice stage made all its LLM calls without writing a heartbeat. A large document under rate limits could run longer than `JOB_STALE_AFTER_SECONDS` (900 s); the sweep then re-queued it while the first worker kept going, and both workers wrote the same document.
+- **Choice.** After every invoice unit the pipeline commits a heartbeat and progress (60-89%). Every stage commit, every heartbeat and the final `finish`/`requeue` first lock the job row (`SELECT … FOR UPDATE`) and check that it is still `processing` with the worker's attempt number. If not, the worker rolls back and stops with outcome `superseded`; it writes nothing. The lock is held only until that commit, and the sweep already uses `SKIP LOCKED`.
+- **Alternatives.** A longer stale threshold (hides the problem, slows recovery from real crashes); a time-based heartbeat thread (more moving parts, still no fencing).
+- **Trade-off.** One extra indexed row lock per unit and per stage.
+- **Verification.** Verified with two e2e tests: a heartbeat committed between two LLM calls, seen from a second session; and a sweep that re-queues the job during the LLM call makes the worker return `superseded` with no invoices written, after which the re-queued attempt completes.
+
 ## Assumptions
 
 Agreed in the Phase 1 review.

@@ -176,6 +176,30 @@ def claim(session: Session, job_id: uuid.UUID) -> ProcessingJob | None:
     return session.get(ProcessingJob, job_id, populate_existing=True)
 
 
+class JobSuperseded(Exception):
+    """This worker no longer owns the job: the sweep re-queued or failed it, or a newer attempt runs it."""
+
+
+def ensure_owner(session: Session, job_id: uuid.UUID, attempt: int) -> None:
+    """Fence a worker's write. Locks the job row until the caller commits, so the stuck-job sweep
+    (SKIP LOCKED) cannot re-queue it in between; raises JobSuperseded if the attempt was taken away."""
+    row = session.execute(
+        select(ProcessingJob.status, ProcessingJob.attempts).where(ProcessingJob.id == job_id).with_for_update()
+    ).first()
+    if row is None or row.status != "processing" or row.attempts != attempt:
+        session.rollback()
+        raise JobSuperseded(str(job_id))
+
+
+def heartbeat(session: Session, job: ProcessingJob, attempt: int, progress: int | None = None) -> None:
+    """Commit a heartbeat (and optionally progress) while the worker still owns the attempt."""
+    ensure_owner(session, job.id, attempt)
+    job.heartbeat_at = now()
+    if progress is not None:
+        job.progress_pct = progress
+    session.commit()
+
+
 def finish(
     session: Session,
     job: ProcessingJob,
@@ -185,7 +209,11 @@ def finish(
     error_code: str | None = None,
     error_message: str | None = None,
     details: dict[str, Any] | None = None,
+    attempt: int | None = None,
 ) -> None:
+    """`attempt` is given by workers: the write is then fenced (see ensure_owner)."""
+    if attempt is not None:
+        ensure_owner(session, job.id, attempt)
     previous = document.status
     job.status = status
     job.stage = "done" if status != "failed" else job.stage
@@ -210,7 +238,17 @@ def finish(
     session.commit()
 
 
-def requeue(session: Session, job: ProcessingJob, document: Document, reason: str, code: str | None = None) -> None:
+def requeue(
+    session: Session,
+    job: ProcessingJob,
+    document: Document,
+    reason: str,
+    code: str | None = None,
+    *,
+    attempt: int | None = None,
+) -> None:
+    if attempt is not None:
+        ensure_owner(session, job.id, attempt)
     previous = document.status
     job.status = "queued"
     job.error_code, job.error_message = code, reason

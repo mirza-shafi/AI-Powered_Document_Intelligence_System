@@ -1,7 +1,11 @@
 """The document pipeline a worker runs for one job: text -> extraction -> validation.
 
 Progress: text extraction 5-60% (by page when the page count is known), extraction 60-90%,
-validation 90%, search indexing 95%. Heartbeats are written with every committed page batch.
+validation 90%, search indexing 95%. Heartbeats are written with every committed page batch and after
+every invoice unit sent to the LLM.
+Ownership: every stage commit and the final status write are fenced on (job id, attempt, status =
+processing). If the stuck-job sweep re-queued the job, or a newer attempt owns it, this worker stops
+without writing (outcome "superseded").
 Retry policy:
   - corrupt / encrypted / unsupported input (ProcessingError): failed, no retry;
   - database or queue outage, or invoice units that failed with a transient LLM error:
@@ -47,7 +51,7 @@ TRANSIENT_ERRORS = (OperationalError, redis.exceptions.ConnectionError, redis.ex
 
 @dataclass(slots=True)
 class JobOutcome:
-    status: str  # skipped | completed | requires_review | failed | retry
+    status: str  # skipped | superseded | completed | requires_review | failed | retry
     retry_in: int | None = None
     details: dict = field(default_factory=dict)
 
@@ -70,7 +74,8 @@ def _record_usage(job: ProcessingJob, usage: LlmUsage) -> None:
     job.llm_429_count += usage.rate_limited
 
 
-def _stage(session: Session, job: ProcessingJob, document: Document, stage: str, progress: int) -> None:
+def _stage(session: Session, job: ProcessingJob, document: Document, stage: str, progress: int, attempt: int) -> None:
+    jobs.ensure_owner(session, job.id, attempt)
     job.stage = stage
     job.progress_pct = progress
     job.heartbeat_at = jobs.now()
@@ -97,18 +102,40 @@ def run_job(session: Session, job_id: uuid.UUID, settings: Settings, deps: Pipel
         details={"attempt": job.attempts},
     )
     session.commit()
+    attempt = job.attempts  # kept as a plain int: a rollback reloads job.attempts from the database
 
     try:
-        return _run_stages(session, job, document, settings, deps)
+        return _run_owned(session, job, document, settings, deps, attempt)
+    except jobs.JobSuperseded:
+        session.rollback()
+        log.warning("job taken over by another attempt; stopped", extra={"job_id": str(job_id), "attempt": attempt})
+        return JobOutcome("superseded", details={"attempt": attempt})
+
+
+def _run_owned(
+    session: Session, job: ProcessingJob, document: Document, settings: Settings, deps: PipelineDeps, attempt: int
+) -> JobOutcome:
+    try:
+        return _run_stages(session, job, document, settings, deps, attempt)
+    except jobs.JobSuperseded:
+        raise
     except ProcessingError as exc:
         session.rollback()
-        jobs.finish(session, job, document, "failed", error_code=exc.code.value, error_message=exc.message)
+        jobs.finish(
+            session,
+            job,
+            document,
+            "failed",
+            error_code=exc.code.value,
+            error_message=exc.message,
+            attempt=attempt,
+        )
         return JobOutcome("failed", details={"error_code": exc.code.value})
     except TRANSIENT_ERRORS:
         log.exception("transient failure in job", extra={"job_id": str(job.id)})
         session.rollback()
         return _retry_or_fail(
-            session, job, document, settings, "INFRA_UNAVAILABLE", "Database or queue was unavailable"
+            session, job, document, settings, "INFRA_UNAVAILABLE", "Database or queue was unavailable", attempt
         )
     except Exception:
         log.exception("job failed unexpectedly", extra={"job_id": str(job.id)})
@@ -120,19 +147,34 @@ def run_job(session: Session, job_id: uuid.UUID, settings: Settings, deps: Pipel
             "failed",
             error_code="INTERNAL_ERROR",
             error_message="Processing failed unexpectedly",
+            attempt=attempt,
         )
         return JobOutcome("failed", details={"error_code": "INTERNAL_ERROR"})
 
 
 def _retry_or_fail(
-    session: Session, job: ProcessingJob, document: Document, settings: Settings, code: str, message: str
+    session: Session,
+    job: ProcessingJob,
+    document: Document,
+    settings: Settings,
+    code: str,
+    message: str,
+    attempt: int,
 ) -> JobOutcome:
     session.refresh(job)
     session.refresh(document)
     if job.attempts < job.max_attempts:
-        jobs.requeue(session, job, document, message, code)
+        jobs.requeue(session, job, document, message, code, attempt=attempt)
         return JobOutcome("retry", retry_in=settings.job_retry_delay_seconds, details={"error_code": code})
-    jobs.finish(session, job, document, "failed", error_code=code, error_message=message + "; no attempts left")
+    jobs.finish(
+        session,
+        job,
+        document,
+        "failed",
+        error_code=code,
+        error_message=message + "; no attempts left",
+        attempt=attempt,
+    )
     return JobOutcome("failed", details={"error_code": code})
 
 
@@ -143,14 +185,16 @@ def _index(
     settings: Settings,
     embedder: Embedder,
     store: VectorStore,
+    attempt: int,
 ) -> None:
-    _stage(session, job, document, "index", 95)
+    _stage(session, job, document, "index", 95, attempt)
 
     def on_batch(done: int, total: int) -> None:
         job.heartbeat_at = jobs.now()
 
     try:
         summary = index_document(session, document.id, settings, embedder, store, on_batch=on_batch)
+        jobs.ensure_owner(session, job.id, attempt)
         session.commit()
         jobs.add_history(
             session,
@@ -160,7 +204,7 @@ def _index(
             stage="index",
             details={"chunks": summary.chunks, "pages": summary.pages, "model": embedder.name},
         )
-    except TRANSIENT_ERRORS:
+    except (TRANSIENT_ERRORS, jobs.JobSuperseded):
         raise
     except Exception:
         log.exception("search indexing failed", extra={"job_id": str(job.id)})
@@ -178,10 +222,10 @@ def _index(
 
 
 def _run_stages(
-    session: Session, job: ProcessingJob, document: Document, settings: Settings, deps: PipelineDeps
+    session: Session, job: ProcessingJob, document: Document, settings: Settings, deps: PipelineDeps, attempt: int
 ) -> JobOutcome:
     # --- 1. text extraction -------------------------------------------------------------------
-    _stage(session, job, document, "extract_text", 5)
+    _stage(session, job, document, "extract_text", 5, attempt)
     total_pages = None
     repaired = False
     if document.file_type == "pdf":
@@ -212,15 +256,22 @@ def _run_stages(
     )
 
     # --- 2. invoice extraction ----------------------------------------------------------------
-    _stage(session, job, document, "extract_invoices", 60)
+    _stage(session, job, document, "extract_invoices", 60, attempt)
     provider = deps.provider_factory()
     usage = LlmUsage()
+
+    def on_unit(done: int, total: int) -> None:
+        # One LLM call can take minutes under rate limits: commit a fenced heartbeat after each unit so the
+        # stuck-job sweep never re-queues a job that is still working, and a superseded worker stops here.
+        jobs.heartbeat(session, job, attempt, 60 + int(29 * done / total) if total else None)
+
     if document.file_type in ("xlsx", "xls", "csv"):
         tables = [(i + 1, t) for i, t in enumerate(summary.tables)]
-        extraction = extract_from_tables(tables, provider, deps.cache, settings, usage)
+        extraction = extract_from_tables(tables, provider, deps.cache, settings, usage, on_unit=on_unit)
     else:
         pages = doc_repo.list_page_texts(session, document.id)
-        extraction = extract_from_pages(pages, provider, deps.cache, settings, usage)
+        extraction = extract_from_pages(pages, provider, deps.cache, settings, usage, on_unit=on_unit)
+    jobs.ensure_owner(session, job.id, attempt)
     _record_usage(job, usage)
     failed_codes = [o.error_code for o in extraction.outcomes if o.error_code]
     replace_invoices(session, document.id, extraction.outcomes, settings.duplicate_key_fields)
@@ -250,13 +301,14 @@ def _run_stages(
             document,
             "Some invoices hit a temporary LLM error; retrying",
             sorted(set(failed_codes) & TRANSIENT_LLM_CODES)[0],
+            attempt=attempt,
         )
         return JobOutcome(
             "retry", retry_in=settings.job_retry_delay_seconds, details={"failed_units": len(failed_codes)}
         )
 
     # --- 3. validation ------------------------------------------------------------------------
-    _stage(session, job, document, "validate", 90)
+    _stage(session, job, document, "validate", 90, attempt)
     result = validate_document(session, document.id, settings)
     details = {
         "invoices": result.invoices,
@@ -270,7 +322,7 @@ def _run_stages(
 
     # --- 4. semantic-search index (failure does not fail the document) ---------------------------
     if settings.embeddings_enabled and deps.embedder is not None and deps.vector_store is not None:
-        _index(session, job, document, settings, deps.embedder, deps.vector_store)
+        _index(session, job, document, settings, deps.embedder, deps.vector_store, attempt)
     elif deps.vector_store is not None:
         deps.vector_store.delete_document(session, document.id)  # no stale chunks from an earlier run
         session.commit()
@@ -285,5 +337,7 @@ def _run_stages(
     if result.invoices == 0 and not failed_codes:
         reasons.append("No invoices were found in this document")
     final = "requires_review" if (result.requiring_review or reasons) else "completed"
-    jobs.finish(session, job, document, final, error_message="; ".join(reasons) or None, details=details)
+    jobs.finish(
+        session, job, document, final, error_message="; ".join(reasons) or None, details=details, attempt=attempt
+    )
     return JobOutcome(final, details=details)

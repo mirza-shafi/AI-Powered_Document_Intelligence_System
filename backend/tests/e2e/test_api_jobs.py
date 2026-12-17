@@ -393,6 +393,61 @@ def test_pdf_with_llm_completes_and_records_usage(api, tmp_path) -> None:
     assert invoices[0]["invoice_number"] == "INV-8801" and len(invoices[0]["line_items"]) == 2
 
 
+class _Hooked(Scripted):
+    """Scripted provider that runs a hook before each reply (to observe or change the job mid-call)."""
+
+    def __init__(self, replies, hook) -> None:
+        super().__init__(replies)
+        self.hook = hook
+
+    def complete_json(self, **kwargs):
+        self.hook(self.calls)
+        return super().complete_json(**kwargs)
+
+
+def test_llm_stage_commits_a_heartbeat_after_each_invoice(api, tmp_path) -> None:
+    a, b = SynthInvoice(number="INV-8811"), SynthInvoice(number="INV-8812", supplier="Blue Harbor Logistics")
+    path = write_pdf(tmp_path / "two.pdf", [("text", a.lines()), ("text", b.lines())])
+    item = upload_one(api, ("two.pdf", path.read_bytes(), "application/pdf"))
+    seen: list[tuple] = []
+
+    def observe(_call: int) -> None:
+        with api.session_factory() as other:  # what the stuck-job sweep would see
+            job = other.get(ProcessingJob, uuid.UUID(item["job_id"]))
+            seen.append((job.heartbeat_at, job.progress_pct))
+
+    out = api.run(item["job_id"], provider=_Hooked([llm_reply(a), llm_reply(b)], observe))
+    assert out.status == "completed", out
+    assert len(seen) == 2
+    assert seen[1][0] > seen[0][0]  # committed between the two LLM calls
+    assert 60 <= seen[0][1] < seen[1][1] < 90
+
+
+def test_worker_superseded_by_the_sweep_writes_nothing(api, tmp_path) -> None:
+    inv = SynthInvoice(number="INV-8813")
+    item = upload_one(api, _pdf(tmp_path, inv))
+    job_id = uuid.UUID(item["job_id"])
+    stale = jobs.now() - timedelta(seconds=api.settings.job_stale_after_seconds + 60)
+
+    def sweep_now(_call: int) -> None:
+        # The worker looks dead (stale heartbeat), so the sweep re-queues the job while the LLM call is running.
+        with api.session_factory() as other:
+            other.execute(update(ProcessingJob).where(ProcessingJob.id == job_id).values(heartbeat_at=stale))
+            other.commit()
+            assert jobs.recover_stuck_jobs(other, api.settings, lambda j: f"sweep-{j}").requeued == 1
+
+    out = api.run(item["job_id"], provider=_Hooked([llm_reply(inv)], sweep_now))
+    assert out.status == "superseded"
+    with api.session_factory() as s:
+        job = s.get(ProcessingJob, job_id)
+        assert job.status == "queued" and job.error_code == "STUCK_JOB" and job.attempts == 1
+        assert s.get(Document, job.document_id).status == "queued"
+    assert api.client.get(f"/api/v1/documents/{item['document_id']}/invoices").json() == []
+
+    # The re-queued attempt runs normally.
+    assert api.run(item["job_id"], provider=Scripted([llm_reply(inv)])).status == "completed"
+
+
 def test_transient_llm_error_retries_then_gives_review(api, tmp_path) -> None:
     inv = SynthInvoice(number="INV-8802")
     item = upload_one(api, _pdf(tmp_path, inv))

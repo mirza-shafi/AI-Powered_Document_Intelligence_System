@@ -5,6 +5,7 @@ deterministic boundary detection then one LLM call per invoice unit. A failed un
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from app.core.config import Settings
@@ -72,17 +73,21 @@ def extract_from_pages(
     cache: LlmCache,
     settings: Settings,
     usage: LlmUsage | None = None,
+    on_unit: Callable[[int, int], None] | None = None,
 ) -> DocumentExtraction:
+    """`on_unit(done, total)` runs after each unit (the pipeline commits a heartbeat there)."""
     out = DocumentExtraction(usage=usage or LlmUsage())
     text = {n: t for n, t in pages}
     units = detect_boundaries([(n, t) for n, t in pages])
     units = resolve_ambiguous(units, text, provider, cache, out.usage, settings.llm_cache_ttl_seconds)
     out.units = units
     extractor = InvoiceExtractor(provider, cache, settings) if provider else None
-    for unit in units:
+    for i, unit in enumerate(units, 1):
         if not any(text.get(p, "").strip() for p in unit.pages):
             continue  # blank pages only: nothing to extract
         out.outcomes.append(_llm_unit(extractor, unit, text, out.usage))
+        if on_unit:
+            on_unit(i, len(units))
     return out
 
 
@@ -92,11 +97,12 @@ def extract_from_tables(
     cache: LlmCache,
     settings: Settings,
     usage: LlmUsage | None = None,
+    on_unit: Callable[[int, int], None] | None = None,
 ) -> DocumentExtraction:
     """`tables` holds (page_number, sheet) pairs; page_number is the sheet's document_pages number."""
     out = DocumentExtraction(usage=usage or LlmUsage())
     extractor = InvoiceExtractor(provider, cache, settings) if provider else None
-    for page_number, table in tables:
+    for sheet_index, (page_number, table) in enumerate(tables, 1):
         mapping = map_sheet(table)
         if mapping.mapped:
             for i, inv in enumerate(mapping.invoices):
@@ -118,4 +124,6 @@ def extract_from_tables(
             outcome.invoice.page_start = outcome.invoice.page_end = None
             outcome.review_reasons.append("spreadsheet extracted by LLM fallback (column mapping failed)")
         out.outcomes.append(outcome)
+        if on_unit:
+            on_unit(sheet_index, len(tables))  # only after an LLM fallback; mapped sheets take no time
     return out
