@@ -256,7 +256,7 @@ Index: [ADR-001](#adr-001-python-fastapi-backend) · [002](#adr-002-groq-free-ti
 
 ## ADR-032 Reprocess requires force for completed or corrected documents
 
-- **Choice.** Reprocessing replaces the extracted invoices, and their corrections go with them (cascade). Failed and review-pending documents reprocess freely. Completed documents, and any document with corrections, need `force=true`, so manual work is not lost by accident.
+- **Choice.** Reprocessing replaces the extracted invoices. (Superseded in part by ADR-061: correction history is now kept.) Failed and review-pending documents reprocess freely. Completed documents, and any document with corrections, need `force=true`, so manual work is not lost by accident.
 - **Verification.** Verified by e2e tests for each case.
 
 ## ADR-033 Upload size guard and per-file limits
@@ -451,6 +451,14 @@ Index: [ADR-001](#adr-001-python-fastapi-backend) · [002](#adr-002-groq-free-ti
 - **Alternatives.** Guessing the separator from the currency or locale (not reliable on synthetic and mixed data).
 - **Trade-off.** More invoices with "1,250"-style text amounts go to review.
 - **Verification.** Verified by unit tests (normaliser, extractor, column mapping) and the e2e suite. The evaluation was not re-run after this change.
+
+## ADR-061 Correction history is kept when invoices are replaced
+
+- **Context.** Audit finding API-2. `correction_history.invoice_id` was `ON DELETE CASCADE`, so a forced reprocess deleted every field-level correction record.
+- **Choice.** Migration `0003` adds `document_id` (NOT NULL, backfilled from the invoice) and `invoice_number` to `correction_history`, and changes the invoice foreign key to `SET NULL`. `has_corrections` counts only rows still attached to a current invoice, so kept history does not demand `force` on the next reprocess. The downgrade deletes detached rows (what the old cascade did).
+- **Alternatives.** Archiving whole invoices (more tables and API surface for the same audit need).
+- **Trade-off.** Detached rows are in the database but not yet listed by any endpoint; `GET /invoices/{id}/corrections` covers current invoices only.
+- **Verification.** Verified by e2e test: after a correction and a forced reprocess, the row remains with `invoice_id` NULL and the old invoice number, and `has_corrections` is false. Schema parity and the downgrade/upgrade cycle pass in `test_migration_cycle.py`.
 
 ## Assumptions
 

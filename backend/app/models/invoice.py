@@ -137,12 +137,21 @@ class ValidationError(CreatedAtMixin, Base):
 
 class CorrectionHistory(CreatedAtMixin, Base):
     __tablename__ = "correction_history"
-    __table_args__ = (Index("ix_correction_history_invoice_id_created_at", "invoice_id", "created_at"),)
+    __table_args__ = (
+        Index("ix_correction_history_invoice_id_created_at", "invoice_id", "created_at"),
+        Index("ix_correction_history_document_id_created_at", "document_id", "created_at"),
+    )
 
     id: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)
-    invoice_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("invoices.id", ondelete="CASCADE"), nullable=False
+    # The audit trail outlives the invoice: a forced reprocess replaces invoices, and their corrections stay
+    # attached to the document (invoice_id becomes NULL; invoice_number keeps the number at correction time).
+    document_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("documents.id", ondelete="CASCADE"), nullable=False
     )
+    invoice_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("invoices.id", ondelete="SET NULL")
+    )
+    invoice_number: Mapped[str | None] = mapped_column(String(128))
     line_item_id: Mapped[int | None] = mapped_column(
         BigInteger, ForeignKey("invoice_line_items.id", ondelete="SET NULL")
     )

@@ -257,7 +257,10 @@ def reprocess(
     db: DbDep,
     settings: SettingsDep,
     dispatcher: DispatcherDep,
-    force: Annotated[bool, Query(description="Also allow completed documents and discard manual corrections")] = False,
+    force: Annotated[
+        bool,
+        Query(description="Also allow completed documents and replace corrected invoices (correction history is kept)"),
+    ] = False,
 ) -> JobOut:
     document = _get(db, document_id)
     if document.status in jobs.ACTIVE_STATUSES:
@@ -269,7 +272,7 @@ def reprocess(
     if inv_repo.has_corrections(db, document_id) and not force:
         raise AppError(
             "CORRECTIONS_EXIST",
-            "Reprocessing replaces the extracted invoices and their manual corrections; repeat with force=true",
+            "Reprocessing replaces the corrected invoices (their correction history is kept); repeat with force=true",
             409,
         )
     result = jobs.enqueue(db, document, settings, dispatcher, job_type="reprocess")

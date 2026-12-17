@@ -179,8 +179,10 @@ def list_corrections(
 def has_corrections(session: Session, document_id: uuid.UUID) -> bool:
     return bool(
         session.scalar(
-            select(func.count(CorrectionHistory.id))
-            .join(Invoice, Invoice.id == CorrectionHistory.invoice_id)
-            .where(Invoice.document_id == document_id)
+            # Only corrections on the current invoices: those kept from before a forced reprocess
+            # (invoice_id NULL) do not block the next reprocess.
+            select(func.count(CorrectionHistory.id)).where(
+                CorrectionHistory.document_id == document_id, CorrectionHistory.invoice_id.is_not(None)
+            )
         )
     )

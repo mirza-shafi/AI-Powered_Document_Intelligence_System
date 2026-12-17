@@ -3848,13 +3848,13 @@
             }
           },
           {
-            "description": "Also allow completed documents and discard manual corrections",
+            "description": "Also allow completed documents and replace corrected invoices (correction history is kept)",
             "in": "query",
             "name": "force",
             "required": false,
             "schema": {
               "default": false,
-              "description": "Also allow completed documents and discard manual corrections",
+              "description": "Also allow completed documents and replace corrected invoices (correction history is kept)",
               "title": "Force",
               "type": "boolean"
             }

@@ -1784,7 +1784,7 @@ export interface operations {
     reprocess_api_v1_documents__document_id__reprocess_post: {
         parameters: {
             query?: {
-                /** @description Also allow completed documents and discard manual corrections */
+                /** @description Also allow completed documents and replace corrected invoices (correction history is kept) */
                 force?: boolean;
             };
             header?: never;

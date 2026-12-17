@@ -288,6 +288,36 @@ def test_reprocess_with_corrections_needs_force(api) -> None:
     assert r.status_code == 409 and r.json()["error"]["code"] == "CORRECTIONS_EXIST"
 
 
+def test_correction_history_survives_forced_reprocess(api) -> None:
+    from app.models import CorrectionHistory
+
+    item = upload_one(api, csv_file("h.csv", CSV_OK))
+    doc_id = item["document_id"]
+    api.run(item["job_id"])
+    inv = api.client.get(f"/api/v1/documents/{doc_id}/invoices").json()[0]
+    r = api.client.patch(
+        f"/api/v1/invoices/{inv['id']}",
+        json={"version": 1, "changes": {"total": "1"}, "corrected_by": "reviewer", "reason": "test"},
+    )
+    assert r.status_code == 200, r.text
+
+    forced = api.client.post(f"/api/v1/documents/{doc_id}/reprocess?force=true")
+    assert forced.status_code == 202
+    api.run(forced.json()["id"])
+
+    with api.session_factory() as s:
+        rows = s.query(CorrectionHistory).filter_by(document_id=uuid.UUID(doc_id)).all()
+    assert len(rows) == 1
+    kept = rows[0]
+    assert kept.invoice_id is None  # the corrected invoice was replaced
+    assert (kept.invoice_number, kept.field_name, kept.new_value) == (inv["invoice_number"], "total", "1")
+    # Kept history is not a correction on the new invoices, so it does not demand force again.
+    from app.repositories import invoices as inv_repo
+
+    with api.session_factory() as s:
+        assert inv_repo.has_corrections(s, uuid.UUID(doc_id)) is False
+
+
 def test_enqueue_is_idempotent_and_claim_is_exclusive(api) -> None:
     item = upload_one(api, csv_file("i.csv", CSV_OK))
     job_id = uuid.UUID(item["job_id"])

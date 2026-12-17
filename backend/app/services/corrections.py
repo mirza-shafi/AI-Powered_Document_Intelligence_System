@@ -66,7 +66,9 @@ def apply_correction(session: Session, invoice_id: uuid.UUID, body: InvoiceCorre
     def record(field: str, old: object, new: object, line_item_id: int | None = None) -> None:
         history.append(
             CorrectionHistory(
+                document_id=invoice.document_id,
                 invoice_id=invoice.id,
+                invoice_number=invoice.invoice_number,
                 line_item_id=line_item_id,
                 field_name=field,
                 old_value=_text(old),

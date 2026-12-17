@@ -27,7 +27,8 @@ erDiagram
     documents ||--o| documents : "duplicate of"
     invoices ||--o{ invoice_line_items : has
     invoices ||--o{ validation_errors : has
-    invoices ||--o{ correction_history : "corrected by"
+    invoices |o--o{ correction_history : "corrected by"
+    documents ||--o{ correction_history : "keeps"
     invoice_line_items |o--o{ validation_errors : "refers to"
     invoice_line_items |o--o{ correction_history : "refers to"
     processing_jobs |o--o{ processing_history : emits
@@ -163,7 +164,9 @@ erDiagram
     }
     correction_history {
         bigint id PK
+        uuid document_id FK
         uuid invoice_id FK
+        varchar invoice_number
         bigint line_item_id FK
         varchar field_name
         text old_value
@@ -341,12 +344,14 @@ Append-only event log.
 Indexes: `(document_id, created_at)`; `job_id`.
 
 ### correction_history
-One row per corrected field.
+One row per corrected field. Rows belong to the document, so a forced reprocess, which replaces the invoices, keeps them (migration `0003`).
 
 | Column | Type | Notes |
 |---|---|---|
 | id | BIGINT identity PK | |
-| invoice_id | UUID FK → invoices, CASCADE, NN | |
+| document_id | UUID FK → documents, CASCADE, NN | |
+| invoice_id | UUID FK → invoices, SET NULL | NULL once the corrected invoice was replaced by a reprocess |
+| invoice_number | VARCHAR(128) | The invoice number when the correction was made |
 | line_item_id | BIGINT FK → invoice_line_items, SET NULL | For line-item edits |
 | field_name | VARCHAR(64) NN | |
 | old_value, new_value | TEXT | |
@@ -354,7 +359,7 @@ One row per corrected field.
 | reason | TEXT | |
 | invoice_version | INT NN | The invoice version this correction produced |
 
-Index: `(invoice_id, created_at)`.
+Indexes: `(invoice_id, created_at)`; `(document_id, created_at)`.
 
 ### document_embeddings
 

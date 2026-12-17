@@ -93,7 +93,7 @@ Queues a new job and returns it (202).
 | queued or processing | 409 `JOB_ACTIVE` | 409 `JOB_ACTIVE` |
 | failed or requires_review, no corrections | 202 | 202 |
 | completed | 409 `NOT_REPROCESSABLE` | 202 |
-| has manual corrections | 409 `CORRECTIONS_EXIST` | 202; corrections are discarded with the old invoices |
+| has manual corrections | 409 `CORRECTIONS_EXIST` | 202; the old invoices are replaced, their correction history is kept on the document |
 
 ## Invoices
 
