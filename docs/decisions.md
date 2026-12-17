@@ -403,6 +403,34 @@ Index: [ADR-001](#adr-001-python-fastapi-backend) · [002](#adr-002-groq-free-ti
 - **Alternatives.** Local state only (loses deep links); wait for the URL (visible lag).
 - **Verification.** Verified: browser check of all five detail tabs and the search tabs.
 
+## ADR-055 Collapsed sidebar is a 64 px icon rail, not hidden
+
+- **Context.** The refinement brief asked that the desktop sidebar never disappear: collapsed, it keeps every destination as an icon. ADR-053's shell collapsed it to 0 px and made it `inert`.
+- **Choice.** Width animates 248 px to 64 px (`280ms cubic-bezier(0.4, 0, 0.2, 1)`). Every icon sits at x = 32 px in both states, so only the width moves; labels fade (opacity) but stay in each link's accessible name; group headings fade and a divider takes their place. Rail links get Base UI tooltips (hover and keyboard focus), switched off when expanded. Below 1024 px the rail is not shown; a separate "Open navigation" button opens the drawer. State still lives in `html[data-sidebar]`, set before first paint.
+- **Alternatives.** Hide completely (rejected by the brief); a second, separately rendered rail component (two navs to keep in sync).
+- **Verification.** Verified in the browser: 64 px collapsed, 129 px mid-transition with icons fixed, 8 usable 48 px links, tooltips on hover and Tab, 64 px at first paint after reload, content and charts wider after collapse.
+
+## ADR-056 Overview charts are hand-written SVG and HTML
+
+- **Context.** The brief asked for a status donut and a vertical bar chart. No chart library was installed, and the brief said to add one only if necessary.
+- **Choice.** `components/ui/charts.tsx`: a donut (SVG circles with dash offsets, 2 px gaps between segments) and a column chart (CSS heights on a round axis). Shares divide by the API's `documents_total`, not the largest category. Both size from their container, so they follow the sidebar width without resize listeners. Numbers are always text too: legend with count and share, values above bars, a screen-reader table. Colours are token classes; queued uses the new `--neutral-status` token.
+- **Alternatives.** Recharts or similar (a dependency and resize observers for three small charts).
+- **Trade-off.** Hover tooltips are pointer-only; keyboard and screen-reader users get the same numbers from the legend, labels and table.
+- **Verification.** Verified against `/stats` in the browser (legend rows, segment count, bar values and height ratio, tooltips).
+
+## ADR-057 First-load screen appears only when start-up is slow
+
+- **Context.** The brief asked for a branded loading screen, but not on every load, with no artificial delay, and never spinning forever.
+- **Choice.** The loader is in the server HTML but hidden; a CSS animation reveals it only if the app has not hydrated after 400 ms. Hydration sets `html[data-ready]`, which fades it out. An inline script switches it to an error with a plain-link Reload after 15 s without hydration. A `<noscript>` style hides it when JavaScript is off. The root layout keeps it mounted, so it never shows on in-app navigation.
+- **Alternatives.** Always show a splash (an artificial delay); show nothing (no feedback on slow starts).
+- **Verification.** Verified: hidden on a normal load; visible and then gone with script loading slowed by 1.8 s; error and Reload shown with script chunks blocked.
+
+## ADR-058 Busy buttons keep their width
+
+- **Context.** Async buttons needed "Saving…"-style labels without moving the layout.
+- **Choice.** `Button` takes `loadingText`. The idle and busy labels are stacked in one grid cell, so the button is as wide as the longer one; the hidden label is `aria-hidden`. `loading` also disables the button and sets `aria-busy`. Download and reprocess guard against double requests per document.
+- **Verification.** Verified: Refresh kept 131 px while showing "Refreshing…"; Search showed "Searching…"; unit test for "Uploading…" and a blocked second submit.
+
 ## Assumptions
 
 Agreed in the Phase 1 review.
@@ -482,4 +510,13 @@ Agreed in the Phase 1 review.
 - **Browser check moved into the repo.** `scripts/ui_interaction_check.js` replaces the one-off wrap-up check. Playwright is not added to `package.json`; the script header says how to install it. It writes to the local database (synthetic files only), as listed in its header.
 - **Docker incident.** `docker compose up -d --build frontend` also tried to recreate the `migrate` service, hit a stale container name, and left backend and worker stopped. Recovered with `docker compose up -d --no-deps backend worker` after `migrate` exited 0; stats were unchanged. Afterwards only `docker compose build frontend && docker compose up -d --no-deps frontend` was used.
 - **Scope kept.** No backend changes. Features the API does not support (delete, job cancel, sorting, date filters, sign-in) are left out and listed in `frontend-interaction-audit.md`.
+
+## UI refinement process notes (2026-12-17)
+
+- **Conflicts reported.** CLAUDE.md asks for "one restrained blue accent"; the brief fixes the navy and orange palette (kept, as in ADR-050). CLAUDE.md says to stop after each phase; the refinement was treated as one phase. CLAUDE.md limits frontend unit tests to upload, correction and search; one upload test was added, and everything else is covered by the browser scripts.
+- **Missing inputs.** The brief refers to `docs/assessment.pdf` (the assessment is `../Ai_Engineer_Task.pdf`, outside the repo) and to three screenshots (current dashboard, target dashboard, collapsed-sidebar reference) that were not part of the request. The layout follows the brief's written measurements instead. No official logo file exists, so the brand mark is a Lucide icon and the favicon a simple navy and orange document mark.
+- **Bugs the browser check found and fixed.** Overview tab title had no suffix (the root page shares the root layout's segment, where title templates do not apply). The value label above the tallest bar shrank it (bars 2.29:1 instead of 8:3). The donut legend wrapped under the ring at 1440 px, making the chart row 422 px tall. KPI labels and one usage label were cut off with an ellipsis at 1440 px.
+- **Test script fixes.** The repo browser check expected the old 0 px sidebar and a toggle named "sidebar" on mobile; its KPI selector matched the whole grid after the card markup changed. Updated, then 25 of 25 passed.
+- **Data written by the checks.** The regression run reused the earlier synthetic uploads; it added one verification run and one save-and-revert correction on synthetic invoice NW/26/6026.
+- **Not done.** No date range or trend charts (no time-series endpoint). Findings rows do not filter Review by rule (no API filter).
 

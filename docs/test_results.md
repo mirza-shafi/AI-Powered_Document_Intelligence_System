@@ -1,6 +1,143 @@
 # Test results
 
-Raw output of commands run during Phases 1 to 5 and the final wrap-up on 2026-12-14, and the frontend redesign on 2026-12-17 (macOS arm64 host, Docker Desktop Linux arm64 VM). The newest phase comes first; earlier records follow unchanged. Output is pasted as captured; ANSI colour codes were stripped, and long outputs are trimmed where marked. Mocked (`unit`) and real-service (`e2e`) results are reported separately.
+Raw output of commands run during Phases 1 to 5 and the final wrap-up on 2026-12-14, and the frontend redesign and UI refinement on 2026-12-17 (macOS arm64 host, Docker Desktop Linux arm64 VM). The newest phase comes first; earlier records follow unchanged. Output is pasted as captured; ANSI colour codes were stripped, and long outputs are trimmed where marked. Mocked (`unit`) and real-service (`e2e`) results are reported separately.
+
+## UI refinement (2026-12-17)
+
+Checks after the compact overview, icon-rail sidebar and loading-state changes. macOS arm64 host, Node 25.2.0, Docker Desktop. Only the frontend changed, so backend tests were not rerun. The frontend image was rebuilt and only its container recreated (`docker compose build frontend && docker compose up -d --no-deps frontend`).
+
+### Summary
+
+| Check | Result |
+|---|---|
+| `npm run lint` | exit 0, no problems |
+| `npm run typecheck` | exit 0 |
+| `npm test` | 16 passed in 3 files (one new upload busy-state test) |
+| `npm run build` | exit 0, 13 static pages |
+| `scripts/ui_refinement_check.js` | 40 passed, 0 failed. Its 1 console error is the 503 it forced on `/stats`; its failed requests were forced (14) or cancelled by the browser on navigation (`net::ERR_ABORTED`); unexpected: 0 |
+| `scripts/ui_interaction_check.js` (rerun, `REUSE=1`) | 25 passed, 0 failed, 0 console errors, 0 failed requests |
+| `grep` for hex colours and `text-white`/`bg-white`/`text-black`/`bg-black` in `frontend/src` (`.ts`, `.tsx`, excluding the generated API types) | 0 matches |
+
+### Unit tests
+
+```
+ RUN  v4.1.12 <repo>/frontend
+ Test Files  3 passed (3)
+      Tests  16 passed (16)
+```
+
+### Build routes
+
+```
+Route (app)
+┌ ○ /
+├ ○ /_not-found
+├ ○ /documents
+├   /documents/[id]
+│ └ ◐ /documents/[id]
+├ ○ /guide
+├ ○ /history
+├ ○ /icon.svg
+├ ○ /queue
+├ ○ /review
+├ ○ /search
+├ ○ /upload
+└ ○ /verification
+
+
+○  (Static)             prerendered as static content
+◐  (Partial Prerender)  prerendered as static HTML with dynamic server-streamed content
+```
+
+### `scripts/ui_refinement_check.js`
+
+```
+PASS  Title and favicon  -- Overview | Cottage Document Intelligence; /icon.svg
+PASS  Loader hidden after hydration on a normal load
+PASS  Six KPI cards in one row at 1440 (sidebar expanded) with API values  -- values match /stats; card height 114px; Pages card is <div>
+PASS  Failed Jobs value not red when zero  -- failed_jobs=0, icon class: bg-table-header
+PASS  Donut legend counts and shares use the document total  -- Queued 0 0% | Processing 0 0% | Completed 2 50% | Needs review 2 50% | Failed 0 0%
+PASS  Donut hover tooltip  -- Completed: 2 (50%)
+PASS  Extraction method columns match the API  -- Digital text=8, OCR=3, Spreadsheet=1; heights 143,54,18; tooltip "Digital text: 8 pages (67%)"
+PASS  LLM usage panel shows all six API metrics  -- panel height 295px
+PASS  Findings rows match the API
+PASS  Above the fold at 1440x900: charts fully visible, jobs panel starts  -- charts end at 589px, jobs start at 605px
+PASS  Sidebar transition spec  -- width 0.28s cubic-bezier(0.4, 0, 0.2, 1)
+PASS  Collapse to 64px rail; icons stay, labels fade, no overflow  -- mid 130px -> 64px, icon x fixed at 23px, centre 32
+PASS  Content and charts widen after collapse  -- KPI 177->208px, bar plot 297->358px
+PASS  Rail tooltip on hover and on keyboard focus  -- accessible text still "Search"
+PASS  Rail navigation keeps state across routes and marks active
+PASS  Collapsed preference survives reload without flashing open  -- first paint 64px, after load 64px
+PASS  Expand restores 248px
+PASS  Overview 1920px sidebar open: no horizontal overflow, KPI columns  -- 6 KPI columns
+PASS  Overview 1440px sidebar open: no horizontal overflow, KPI columns  -- 6 KPI columns
+PASS  Overview 1280px sidebar open: no horizontal overflow, KPI columns  -- 6 KPI columns
+PASS  Overview 1024px sidebar open: no horizontal overflow, KPI columns  -- 3 KPI columns
+PASS  Overview 768px sidebar open: no horizontal overflow, KPI columns  -- 3 KPI columns
+PASS  Overview 390px sidebar open: no horizontal overflow, KPI columns  -- 2 KPI columns
+PASS  Overview 1920px sidebar closed: no horizontal overflow, KPI columns  -- 6 KPI columns
+PASS  Overview 1440px sidebar closed: no horizontal overflow, KPI columns  -- 6 KPI columns
+PASS  Overview 1280px sidebar closed: no horizontal overflow, KPI columns  -- 6 KPI columns
+PASS  Overview 1024px sidebar closed: no horizontal overflow, KPI columns  -- 3 KPI columns
+PASS  Overview 768px sidebar closed: no horizontal overflow, KPI columns  -- 3 KPI columns
+PASS  Overview 390px sidebar closed: no horizontal overflow, KPI columns  -- 2 KPI columns
+PASS  Mobile 390: no rail, drawer opens and closes on navigation
+PASS  Dashboard skeleton while /stats is pending, then data  -- 79 skeleton blocks shown
+PASS  Refresh button: Refreshing…, disabled, aria-busy, same width, data kept  -- width 131.03125px before and during
+PASS  Error state with retry when /stats fails, recovery on retry
+PASS  Route loading skeleton during slow navigation keeps the shell  -- table skeleton shown, same sidebar element
+PASS  Search button: Searching… and result skeleton while pending
+PASS  Document details: tab title is the file name, preview placeholder  -- vendor_copy_a.pdf | Cottage Document Intelligence
+PASS  Processing indicators use backend stages  -- Finished
+PASS  View All Jobs and View Review buttons navigate
+PASS  Slow start: loader appears after 400ms and fades once hydrated  -- during: "Cottage Document Intelligence Loading workspace…"
+PASS  Failed start: loader switches to a reload message  -- The workspace did not finish loading. Check that the application is running, then reload the page. Reload
+
+40 passed, 0 failed
+console errors: 1
+  http://localhost:3000/ :: Failed to load resource: the server responded with a status of 503 (Service Unavailable)
+requests cancelled by navigation (net::ERR_ABORTED): 23
+HTTP >=400 / failed requests: 24 (forced on purpose: 14); unexpected: 0
+```
+
+### `scripts/ui_interaction_check.js` (rerun)
+
+```
+PASS | Overview: KPI values match /api/v1/stats | Total Documents=4, Pages Processed=12, Total Invoices=13, Invoices Needing Review=2, Active Jobs=0, Failed Jobs=0
+PASS | Overview: Refresh re-requests /stats | 
+PASS | Overview: KPI 'Invoices Needing Review' opens /review | 
+PASS | Sidebar: collapses to a 64px icon rail, main grows, links stay usable, state persists | main 1192 -> 1376px
+PASS | Sidebar: every nav item navigates and gets aria-current + breadcrumb | 8 routes
+PASS | Notifications: opens, lists real events, Escape closes, mark-all clears badge | Notifications, 4 unread -> Notifications; 4 rows
+PASS | Workspace menu: shows live readiness; opening it closes notifications | 
+PASS | Workspace menu: User guide link navigates | 
+PASS | Upload: invalid type flagged and skipped, duplicate skipped, remove + clear all work | 
+PASS | Upload: real upload of 3 synthetic files, live status reaches a final state | REUSED documents uploaded in the first run (no new upload)
+PASS | Queue: rows render, details expand, status filter changes URL and request | 
+PASS | Documents: search debounces into URL + request; clear and reset work | 2 rows for "april"
+PASS | Documents: row menu -> View details; Back returns to filtered list | 
+PASS | Documents: Download original saves the real file | 15906 bytes
+PASS | Details: tabs switch, viewer page/zoom controls drive the PDF frame | 
+PASS | Details: source-page button moves the viewer | clicked "p. 1"
+PASS | Review: select invoice, edit + cancel, save a correction and see server revalidation | invoice NW/26/6026 customer edited and reverted
+PASS | Review: Show original opens the viewer at the invoice page | 
+PASS | Verification: Run disabled until two docs chosen; real run completes with results | {"matched":2,"needs_review":1,"unmatched_left":1,"unmatched_right":1}
+PASS | Search: keyword via Enter shows highlighted hits; clear empties | 6 matching pages
+PASS | Search: semantic mode returns scored passages | 10 passages, ranked by cosine similarity (sentence-transformers/all-MiniLM-L6-v2)
+PASS | Search: invoice filters apply and reset | 
+PASS | History: event filter, details expand | 
+PASS | Mobile 390px: drawer opens, Escape + backdrop + link close it, scroll lock, no overflow | scroll lock while open: body overflow hidden
+PASS | Responsive: no horizontal page overflow at 6 widths on 5 pages | 30 page loads
+
+25 passed, 0 failed
+
+CONSOLE ERRORS: 0
+HTTP >=400 / FAILED REQUESTS: 0
+```
+
+### Not checked
+
+Screen reader and keyboard-only walk-through beyond the rail tooltip, Firefox and Safari, the route error boundary, page skeletons other than Overview, Documents and Search results, and the brief busy labels on Details, Review and Verification (too fast on the local stack to observe). Screenshots of both sidebar states were taken but are not committed (they show document names from the local database).
 
 ## Frontend redesign (2026-12-17)
 

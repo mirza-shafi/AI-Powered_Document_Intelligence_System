@@ -167,6 +167,12 @@ mkdir -p /tmp/uicheck && (cd /tmp/uicheck && npm i playwright && npx playwright 
 NODE_PATH=/tmp/uicheck/node_modules node scripts/ui_interaction_check.js datasets/generated
 ```
 
+A second, read-only check covers the overview charts against `/api/v1/stats`, the collapsed sidebar rail, the first-load screen, skeletons and busy buttons. It slows or fails responses inside the test browser only:
+
+```bash
+NODE_PATH=/tmp/uicheck/node_modules node scripts/ui_refinement_check.js
+```
+
 Every control and its status: [docs/frontend-interaction-audit.md](docs/frontend-interaction-audit.md).
 
 Evaluation-code tests (scoring formulas and the dataset generator) live in `scripts/tests/`, which is not part of the image, so mount it:
@@ -223,7 +229,7 @@ Latest results (2026-12-14): field accuracy 0.9975, line-item F1 1.0, validation
 |---|---|
 | Compose stack, health and readiness, JSON logs, error schema | Working, tested |
 | Database schema (11 tables), migration, full-text and vector indexes | Working, tested (including downgrade) |
-| Frontend: Cottage navy and orange design, collapsible sidebar, 9 pages plus a user guide on live API data, generated API types | Working; lint, type check, build and flow tests pass. `scripts/ui_interaction_check.js` passed 25 of 25 checks against the live stack (see [docs/test_results.md](docs/test_results.md) and [docs/frontend-interaction-audit.md](docs/frontend-interaction-audit.md)) |
+| Frontend: Cottage navy and orange design, sidebar that collapses to a 64 px icon rail, overview with status donut and extraction-method chart, loading skeletons and busy buttons, 9 pages plus a user guide on live API data, generated API types | Working; lint, type check, build and flow tests pass. `scripts/ui_interaction_check.js` passed 25 of 25 checks and `scripts/ui_refinement_check.js` 40 of 40 against the live stack (see [docs/test_results.md](docs/test_results.md) and [docs/frontend-interaction-audit.md](docs/frontend-interaction-audit.md)) |
 | Upload (multi-file) with validation and storage (extension, MIME, magic bytes, size, safe paths, SHA-256) | Working, tested |
 | Text extraction: digital PDF, per-page OCR decision, image preprocessing + RapidOCR, multi-frame TIFF, XLSX/XLS/CSV | Working, tested |
 | Invoice boundaries, Groq structured extraction, grounding, cache, spreadsheet column mapping | Working, tested (including real Groq calls) |
@@ -250,6 +256,7 @@ Requirement-by-requirement status: [docs/traceability.md](docs/traceability.md).
 - The UI was checked in a headless Chromium (every page, uploads, viewer controls, review, verification, search, six screen widths), not by a person; no screen-reader or cross-browser testing.
 - The API has no delete, job cancel, sorting or date-range filters, so the UI does not offer them. Notifications are built from processing history, and their read state is kept per browser.
 - A few colours in the required Cottage palette are just under the WCAG AA contrast ratio (white on the primary orange is 4.45:1); see ADR-050.
+- The overview has no date range or trend charts (the API has no time-series statistics), and validation findings cannot open Review filtered by rule (no such filter in the API).
 - Progress is polled (every 1.5 to 2 seconds while work is running), not pushed.
 - Cross-verification holds both sides in memory; each side is limited to 2,000 invoices by default.
 - After an API restart the embedding model loads in the background (about 28 s here); semantic queries in that window wait for it.

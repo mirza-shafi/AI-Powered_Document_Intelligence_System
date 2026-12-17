@@ -1,6 +1,6 @@
 # Final audit
 
-Status of every requirement at the end of the project (2026-12-14; frontend rows updated after the redesign on 2026-12-17). Requirements come from the assessment brief and the project rules file. The table is generated from [traceability.md](traceability.md), which also records the source of each requirement and the phase it was built in. Test output is in [test_results.md](test_results.md).
+Status of every requirement at the end of the project (2026-12-14; frontend rows updated after the redesign and the UI refinement on 2026-12-17). Requirements come from the assessment brief and the project rules file. The table is generated from [traceability.md](traceability.md), which also records the source of each requirement and the phase it was built in. Test output is in [test_results.md](test_results.md).
 
 Statuses: **Done-verified** means a test or command was run and seen passing. **Done-unverified** means built but not checked by a run. **Partial** means some of it is missing. **Not done** means not built.
 
@@ -8,11 +8,11 @@ Statuses: **Done-verified** means a test or command was run and seen passing. **
 
 | Status | Requirements |
 |---|---|
-| Done-verified | 117 |
+| Done-verified | 118 |
 | Done-unverified | 1 |
 | Partial | 4 |
 | Not done | 2 |
-| Total | 124 |
+| Total | 125 |
 
 ## Open items
 
@@ -143,6 +143,7 @@ Statuses: **Done-verified** means a test or command was run and seen passing. **
 | UI-12: Enterprise style; no fake data; honest loading/empty/error states | Done-verified | `globals.css` (tokens), `components/ui/`, `components/shell/`, `app/layout.tsx` | `scripts/ui_interaction_check.js` (redesign, 2026-12-17: 25/25 passed, 0 console errors, 0 failed requests): no page-level sideways scroll at 1920, 1440, 1280, 1024, 768 and 390 px; KPIs equal `/stats`; token-only colours (grep, 0 matches) | No screen-reader, keyboard-only or cross-browser testing; some required palette pairs are just under WCAG AA (ADR-050) |
 | UI-13: Use `reference/*.html` if present | Done-verified | n/a | Folder absent (checked) | No reference provided; CLAUDE.md style used |
 | UI-14: Cottage redesign: navy/orange tokens, collapsible shell, breadcrumbs, notifications, toasts; every visible control works or is marked unsupported | Done-verified | `frontend/src/components/shell/`, `components/ui/`, `docs/frontend-interaction-audit.md`, ADR-050 to ADR-054 | `scripts/ui_interaction_check.js` (redesign, 2026-12-17: 25/25 passed, 0 console errors, 0 failed requests); lint, typecheck, build; 15 unit tests | Unsupported by the API and left out: delete, job cancel, sorting, date filters, sign-in; notifications derived from history |
+| UI-15: Compact overview (6 KPIs, status donut, extraction-method columns), 64 px icon-rail sidebar, first-load screen, route and page skeletons, busy buttons, real processing stages | Done-verified | `frontend/src/components/ui/charts.tsx`, `ui/skeletons.tsx`, `ui/processing.tsx`, `shell/sidebar.tsx`, `shell/app-loader.tsx`, `app/*/loading.tsx`, ADR-055 to ADR-058 | `scripts/ui_refinement_check.js` (2026-12-17: 40/40 passed; only the 503 and aborted script chunks it forced itself); `scripts/ui_interaction_check.js` rerun 25/25, 0 console errors, 0 failed requests; lint, typecheck, build; 16 unit tests | No time-series endpoint, so no date range or trend charts; findings rows cannot filter Review by rule; chart tooltips are pointer-only (numbers also shown as text); target screenshots referenced in the brief were not provided |
 
 ### Security (SEC)
 
@@ -173,7 +174,7 @@ Statuses: **Done-verified** means a test or command was run and seen passing. **
 | TST-06: Tests: validation | Done-verified | `tests/unit/test_validation_rules.py`, `tests/e2e/test_api_jobs.py` | 26 unit + e2e validation, duplicate and correction tests |  |
 | TST-07: Tests: API endpoints | Done-verified | `tests/unit/test_app.py`, `tests/e2e/test_api_jobs.py`, `test_search_verification.py`, `test_services.py` | 293 backend tests passed |  |
 | TST-08: Tests: failure scenarios | Done-verified | readiness 503, generic 500, CHECK rejections; corrupt/encrypted/oversized files; OCR page failure; LLM timeouts, 429, bad output; API 404/409/411/413/422; stuck jobs; broker and DB outages | 249 passed |  |
-| TST-09: Frontend tests for upload, correction and search flows | Done-verified | `frontend/tests/` (upload, correction, search) | 15 tests passed (Node 25.2.0 host, 2026-12-17) |  |
+| TST-09: Frontend tests for upload, correction and search flows | Done-verified | `frontend/tests/` (upload, correction, search) | 16 tests passed (Node 25.2.0 host, 2026-12-17, after the UI refinement) |  |
 | TST-10: Seeded synthetic dataset with ground truth (layouts, scanned, errors, duplicates, multi-invoice, mismatches) | Done-verified | `scripts/generate_dataset.py`, `scripts/evallib/synth.py`, ADR-046 | `test_generator_is_deterministic_and_complete`, `test_injected_defects_produce_expected_findings` | Three synthetic layouts; cleaner than real invoices |
 | PERF-01: Measured extraction accuracy (field-level, line-item P/R/F1) | Done-verified | `scripts/evaluate.py`, `scripts/evallib/metrics.py`, `docs/evaluation_report.md` | Evaluation run: fields 0.9975 (407/408), line items P/R/F1 1.0 (148/148) | 51 synthetic invoices, one run |
 | PERF-02: Processing time; average time per page | Done-verified | `docs/evaluation_report.md`, `docs/evaluation/results.json`, `benchmark_1000.json` | Labelled run: 19.9 s/page (mostly LLM and rate-limit wait); benchmark without LLM: 0.657 s/page | Machine- and quota-dependent |
@@ -189,9 +190,9 @@ Statuses: **Done-verified** means a test or command was run and seen passing. **
 | DEL-01: Git repository with source code | Partial | local repo, conventional commits | `git log`; history scanned for keys (none) | Local only; never pushed (by rule). The owner pushes it |
 | DEL-02: README and setup instructions | Done-verified | `README.md` | Wrap-up: frontend commands in a fresh clone; health, ready, migrate, API demo, all test commands, dataset generation and a 40-page benchmark on the live stack | Full evaluation and 1,000-page benchmark commands ran in Phase 5, not again; no run on a clean machine |
 | DEL-03: Architecture diagram and database schema | Done-verified | `docs/architecture.md`, `docs/database_schema.md` | Mermaid CLI renders all 6 diagrams |  |
-| DEL-04: Working backend API and frontend | Done-verified | `backend/`, `frontend/` | 294 backend + 15 frontend tests; live runs through the stack; `scripts/ui_interaction_check.js` (redesign, 2026-12-17: 25/25 passed, 0 console errors, 0 failed requests) |  |
+| DEL-04: Working backend API and frontend | Done-verified | `backend/`, `frontend/` | 294 backend + 16 frontend tests; live runs through the stack; `scripts/ui_interaction_check.js` (redesign, 2026-12-17: 25/25 passed, 0 console errors, 0 failed requests) |  |
 | DEL-05: PDF, image, Excel and CSV pipelines | Done-verified | `services/document_processing/`, `services/extraction/`, `services/pipeline.py` | Phase 2 service tests per format; job pipeline e2e for CSV and PDF; live run | Images and XLSX run through the same job code but have no separate job-level test |
-| DEL-06: Automated tests and test results | Done-verified | `backend/tests`, `scripts/tests`, `frontend/tests`, `docs/test_results.md` | 293 + 15 + 15 passed |  |
+| DEL-06: Automated tests and test results | Done-verified | `backend/tests`, `scripts/tests`, `frontend/tests`, `docs/test_results.md` | 293 + 15 + 16 passed |  |
 | DEL-07: Evaluation report with measured metrics | Done-verified | `docs/evaluation_report.md`, `docs/evaluation/*.json` | Evaluation and benchmark runs on 2026-12-14 | Synthetic data only |
 | DEL-08: Recorded walkthrough | Not done | `docs/demo_script.md` |  | Human task; no video exists |
 | DEL-09: AI prompts and AI-assistance disclosure | Partial | `docs/ai_prompts.md`, `docs/ai_disclosure.md` |  | Human verification pending |
