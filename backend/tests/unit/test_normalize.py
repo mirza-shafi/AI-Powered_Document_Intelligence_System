@@ -112,7 +112,9 @@ def test_parse_amount_flags_one_group_of_three(raw, expected) -> None:
         ("12.345", (Decimal("12.345"), False)),  # three-decimal currencies (KWD, BHD, OMR)
         ("-3.10", (Decimal("-3.10"), False)),
         ("1234", (Decimal("1234"), False)),
-        ("1,234.50", (Decimal("1234.50"), True)),  # model ignored the plain-decimal format
+        ("1,234.50", (Decimal("1234.50"), False)),  # grouping kept by the model, but unambiguous
+        ("1.234,50", (Decimal("1234.50"), False)),
+        ("1,250", (Decimal("1250"), True)),  # 1250 or 1.25
         ("about ten", (None, True)),
         ("", (None, False)),
         (None, (None, False)),

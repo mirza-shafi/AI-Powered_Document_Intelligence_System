@@ -443,7 +443,7 @@ Index: [ADR-001](#adr-001-python-fastapi-backend) · [002](#adr-002-groq-free-ti
 
 - **Context.** Audit findings EXT-1 and EXT-2. `parse_decimal` read any `d.ddd` as a thousands group, so "0.125", "2.500" and three-decimal currencies came out 1000 times too large, both from the LLM (whose schema already promises a plain dot decimal) and from workbook number cells turned into text. A two-digit-year date such as 03/04/26 was not marked ambiguous, so the model's reading was accepted.
 - **Choice.**
-  - LLM amounts are read with `parse_plain_decimal`: a value in the promised format is taken exactly; anything else is parsed as printed text and the field (or `line_items`) is marked uncertain.
+  - LLM amounts are read with `parse_plain_decimal`: a value in the promised format is taken exactly. The model often keeps the printed grouping ("1,807.04", seen in a live run on 2026-12-17); such values are parsed as printed text and the field (or `line_items`) is marked uncertain only when that reading is ambiguous ("1,250") or fails.
   - Workbook cells stored as numbers are tracked in `SheetTable.numeric` and read with `Decimal` directly.
   - Text cells (CSV, text in a workbook) go through `parse_amount`, which keeps the thousands reading of "1.250" / "1,250" but flags it as ambiguous, sending the invoice to review.
   - A group of "0" is never a thousands group ("0.125" is 0.125).

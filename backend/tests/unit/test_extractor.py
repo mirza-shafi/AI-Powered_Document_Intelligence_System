@@ -120,10 +120,13 @@ def test_three_decimal_amounts_from_the_model_are_exact() -> None:
     assert "line_items" not in res.invoice.uncertain_fields
 
 
-def test_amount_not_in_plain_format_is_uncertain() -> None:
+def test_grouped_amounts_from_the_model_are_uncertain_only_when_ambiguous() -> None:
     page = PAGE.replace("110.00", "1,110.00")
     res, _, _ = _extract([reply(total="1,110.00")], pages={1: page})
-    assert res.invoice.total == Decimal("1110.00") and "total" in res.invoice.uncertain_fields
+    assert res.invoice.total == Decimal("1110.00") and "total" not in res.invoice.uncertain_fields
+    page = PAGE.replace("110.00", "1,110")
+    res, _, _ = _extract([reply(total="1,110")], pages={1: page})
+    assert res.invoice.total == Decimal("1110") and "total" in res.invoice.uncertain_fields
 
 
 def test_two_digit_year_date_not_taken_from_the_model() -> None:

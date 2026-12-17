@@ -69,8 +69,9 @@ def parse_amount(value: object) -> tuple[Decimal | None, bool]:
 
 def parse_plain_decimal(value: object) -> tuple[Decimal | None, bool]:
     """Parse a value the LLM was told to give as a plain dot decimal ("1234.50"). Returns (value, uncertain).
-    Values in that format are read exactly, so "0.125" and "2.500" stay 0.125 and 2.5. Anything else means
-    the model ignored the format: it is parsed as printed text and marked uncertain."""
+    Values in that format are read exactly, so "0.125" and "2.500" stay 0.125 and 2.5. The model often keeps
+    the printed grouping anyway ("1,807.04"); such values are parsed as printed text and marked uncertain
+    only when that reading is ambiguous ("1,250") or fails."""
     if value is None:
         return None, False
     s = str(value).strip()
@@ -81,8 +82,8 @@ def parse_plain_decimal(value: object) -> tuple[Decimal | None, bool]:
             return Decimal(s), False
         except InvalidOperation:
             return None, True
-    parsed, _ = parse_amount(s)
-    return parsed, True
+    parsed, ambiguous = parse_amount(s)
+    return parsed, ambiguous or parsed is None
 
 
 def numbers_in_text(text: str) -> set[Decimal]:
