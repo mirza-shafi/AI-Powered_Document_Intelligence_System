@@ -79,3 +79,36 @@ export function sourceRef(x: {
   if (x.page_start) return x.page_end && x.page_end !== x.page_start ? `pp. ${x.page_start}–${x.page_end}` : `p. ${x.page_start}`;
   return "—";
 }
+
+/** "3 min ago", "yesterday", falling back to a date for anything older than a week. */
+export function formatRelative(value: string | null | undefined, now: number = Date.now()): string {
+  if (!value) return "—";
+  const t = new Date(value).getTime();
+  if (Number.isNaN(t)) return value;
+  const s = Math.round((now - t) / 1000);
+  if (s < 45) return "just now";
+  const rtf = new Intl.RelativeTimeFormat("en", { numeric: "auto" });
+  if (s < 3600) return rtf.format(-Math.round(s / 60), "minute");
+  if (s < 86400) return rtf.format(-Math.round(s / 3600), "hour");
+  if (s < 7 * 86400) return rtf.format(-Math.round(s / 86400), "day");
+  return formatDateTime(value);
+}
+
+/** Elapsed time between two timestamps, only when both exist (never estimated). */
+export function formatDuration(start: string | null | undefined, end: string | null | undefined): string {
+  if (!start || !end) return "—";
+  const ms = new Date(end).getTime() - new Date(start).getTime();
+  if (!Number.isFinite(ms) || ms < 0) return "—";
+  if (ms < 1000) return `${ms} ms`;
+  const s = ms / 1000;
+  if (s < 60) return `${s.toFixed(1)} s`;
+  const m = Math.floor(s / 60);
+  return `${m} min ${Math.round(s % 60)} s`;
+}
+
+export function formatShortDate(value: string | null | undefined): string {
+  if (!value) return "—";
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return value;
+  return d.toLocaleString("en-GB", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+}

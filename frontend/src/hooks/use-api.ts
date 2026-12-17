@@ -13,7 +13,10 @@ type Options<T> = {
 export type ApiState<T> = {
   data: T | undefined;
   error: ApiError | undefined;
+  /** True during the first load and during a manual reload (not during background polls). */
   loading: boolean;
+  /** When the last successful response arrived. */
+  updatedAt: Date | undefined;
   reload: () => void;
 };
 
@@ -25,6 +28,7 @@ export function useApi<T>(path: string | null, { pollMs, keepPolling }: Options<
   const [data, setData] = useState<T>();
   const [error, setError] = useState<ApiError>();
   const [loading, setLoading] = useState(path !== null);
+  const [updatedAt, setUpdatedAt] = useState<Date>();
   const [tick, setTick] = useState(0);
   const keep = useRef(keepPolling);
   useEffect(() => {
@@ -44,6 +48,7 @@ export function useApi<T>(path: string | null, { pollMs, keepPolling }: Options<
         if (cancelled) return;
         setData(result);
         setError(undefined);
+        setUpdatedAt(new Date());
         if (pollMs && (keep.current ? keep.current(result) : true)) {
           timer = setTimeout(() => void load(false), pollMs);
         }
@@ -66,7 +71,7 @@ export function useApi<T>(path: string | null, { pollMs, keepPolling }: Options<
   }, [path, pollMs, tick]);
 
   const reload = useCallback(() => setTick((t) => t + 1), []);
-  return { data, error, loading: path !== null && loading, reload };
+  return { data, error, loading: path !== null && loading, updatedAt, reload };
 }
 
 /** Debounce a value (search boxes). */

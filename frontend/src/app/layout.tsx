@@ -1,33 +1,37 @@
 import type { Metadata } from "next";
+import { Inter } from "next/font/google";
 
-import { Sidebar } from "@/components/shell/sidebar";
+import { AppShell } from "@/components/shell/app-shell";
+import { SIDEBAR_KEY } from "@/components/shell/nav-items";
 
 import "./globals.css";
 
+const inter = Inter({ subsets: ["latin"], variable: "--font-inter", display: "swap" });
+
 export const metadata: Metadata = {
-  title: "Document Intelligence",
-  description: "Invoice processing, validation and search",
+  title: { default: "Cottage Document Intelligence", template: "%s · Cottage Document Intelligence" },
+  description: "Invoice processing, validation, cross-verification and search for Cottage Home Care Services",
 };
+
+// Runs before first paint: applies the saved desktop sidebar preference so it never flashes open.
+// A fixed string with no user input in it.
+const SIDEBAR_SCRIPT = `try{if(localStorage.getItem(${JSON.stringify(SIDEBAR_KEY)})==="closed")document.documentElement.dataset.sidebar="closed"}catch(e){}`;
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="en" className="h-full antialiased">
-      <body className="flex min-h-full flex-col">
+    // The inline script may set data-sidebar before React hydrates.
+    <html lang="en" data-sidebar="open" className={`${inter.variable} antialiased`} suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: SIDEBAR_SCRIPT }} />
+      </head>
+      <body>
         <a
           href="#main"
-          className="sr-only focus:not-sr-only focus:absolute focus:m-2 focus:rounded focus:bg-background focus:p-2"
+          className="sr-only z-[70] focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:rounded-md focus:bg-card focus:px-3 focus:py-2 focus:text-sm focus:shadow-popover"
         >
           Skip to content
         </a>
-        <header className="flex h-12 shrink-0 items-center border-b px-4">
-          <span className="text-sm font-semibold">Document Intelligence</span>
-        </header>
-        <div className="flex flex-1 flex-col md:flex-row">
-          <Sidebar />
-          <main id="main" className="min-w-0 flex-1 p-4 md:p-6">
-            {children}
-          </main>
-        </div>
+        <AppShell>{children}</AppShell>
       </body>
     </html>
   );

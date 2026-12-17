@@ -1,15 +1,31 @@
 "use client";
 
+import { Download, ExternalLink, Eye, FileText, FilterX, GitCompare, RefreshCw, RotateCw, Upload } from "lucide-react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
+import { canReprocess, fileUrl, useDocumentActions } from "@/components/document-actions";
 import { StatusBadge } from "@/components/ui/badges";
-import { Empty, ErrorState, Loading, PageHeader, Pagination, Table, Td, Th, Tr } from "@/components/ui/data";
-import { Field, Input, Select } from "@/components/ui/form";
+import { Button, buttonVariants } from "@/components/ui/button";
+import {
+  EmptyState,
+  ErrorState,
+  FilterBar,
+  PageHeader,
+  Pagination,
+  Table,
+  TableSkeleton,
+  Td,
+  Th,
+  Tr,
+} from "@/components/ui/data";
+import { Field, SearchInput, Select } from "@/components/ui/form";
+import { Menu, RowActions } from "@/components/ui/overlay";
 import { useApi, useDebounced } from "@/hooks/use-api";
 import { pageParam, useUrlParams } from "@/hooks/use-url-params";
 import { qs, type DocumentSummary, type Page } from "@/lib/api/client";
-import { formatBytes, formatDateTime } from "@/lib/format";
+import { formatBytes, formatShortDate } from "@/lib/format";
 
 const PAGE_SIZE = 25;
 export const STATUSES = [
@@ -22,13 +38,14 @@ export const STATUSES = [
 export const FILE_TYPES = ["pdf", "jpg", "png", "tiff", "xlsx", "xls", "csv"] as const;
 
 export function DocumentsListView() {
+  const router = useRouter();
   const [params, setParams] = useUrlParams();
   const status = params.get("status") ?? "";
   const fileType = params.get("file_type") ?? "";
   const page = pageParam(params);
-  const [name, setName] = useState(params.get("filename") ?? "");
-  const filename = useDebounced(name.trim());
   const urlName = params.get("filename") ?? "";
+  const [name, setName] = useState(urlName);
+  const filename = useDebounced(name.trim());
   useEffect(() => {
     if (filename !== urlName) setParams({ filename, page: null });
   }, [filename, urlName, setParams]);
@@ -38,105 +55,182 @@ export function DocumentsListView() {
     pollMs: 5000,
     keepPolling: (p) => p.items.some((d) => d.status === "queued" || d.status === "processing"),
   });
+  const actions = useDocumentActions(docs.reload);
+  const filtered = Boolean(status || fileType || urlName);
 
   return (
-    <div>
+    <div className="mx-auto max-w-[1600px]">
       <PageHeader
         title="Documents"
-        description="All uploaded files with their processing status."
+        description="Every uploaded file with its processing status. Open a document to review its extracted data."
         actions={
-          <Link
-            href="/upload"
-            className="inline-flex h-8 items-center rounded-lg bg-primary px-2.5 text-sm font-medium text-primary-foreground hover:bg-primary/80"
-          >
-            Upload
-          </Link>
+          <>
+            <Button loading={docs.loading} onClick={docs.reload}>
+              {!docs.loading && <RefreshCw aria-hidden="true" />} Refresh
+            </Button>
+            <Link href="/upload" className={buttonVariants({ variant: "primary" })}>
+              <Upload aria-hidden="true" /> Upload Documents
+            </Link>
+          </>
         }
       />
-      <form role="search" className="mb-3 flex flex-wrap items-end gap-3" onSubmit={(e) => e.preventDefault()}>
-        <Field id="f-name" label="File name" className="w-64">
-          {(a) => <Input {...a} type="search" value={name} onChange={(e) => setName(e.target.value)} />}
-        </Field>
-        <Field id="f-status" label="Status" className="w-44">
-          {(a) => (
-            <Select {...a} value={status} onChange={(e) => setParams({ status: e.target.value, page: null })}>
-              <option value="">All</option>
-              {STATUSES.map(([v, l]) => (
-                <option key={v} value={v}>
-                  {l}
-                </option>
-              ))}
-            </Select>
-          )}
-        </Field>
-        <Field id="f-type" label="File type" className="w-32">
-          {(a) => (
-            <Select {...a} value={fileType} onChange={(e) => setParams({ file_type: e.target.value, page: null })}>
-              <option value="">All</option>
-              {FILE_TYPES.map((t) => (
-                <option key={t} value={t}>
-                  {t.toUpperCase()}
-                </option>
-              ))}
-            </Select>
-          )}
-        </Field>
+
+      <form role="search" aria-label="Filter documents" onSubmit={(e) => e.preventDefault()}>
+        <FilterBar>
+          <Field id="f-name" label="Search by file name" className="w-full sm:w-72">
+            {(a) => (
+              <SearchInput
+                {...a}
+                value={name}
+                onChange={setName}
+                onClear={() => setParams({ filename: null, page: null })}
+                placeholder="e.g. invoice_march"
+                maxLength={255}
+              />
+            )}
+          </Field>
+          <Field id="f-status" label="Status" className="w-[calc(50%-6px)] sm:w-44">
+            {(a) => (
+              <Select {...a} value={status} onChange={(e) => setParams({ status: e.target.value, page: null })}>
+                <option value="">All statuses</option>
+                {STATUSES.map(([v, l]) => (
+                  <option key={v} value={v}>
+                    {l}
+                  </option>
+                ))}
+              </Select>
+            )}
+          </Field>
+          <Field id="f-type" label="File type" className="w-[calc(50%-6px)] sm:w-36">
+            {(a) => (
+              <Select {...a} value={fileType} onChange={(e) => setParams({ file_type: e.target.value, page: null })}>
+                <option value="">All types</option>
+                {FILE_TYPES.map((t) => (
+                  <option key={t} value={t}>
+                    {t.toUpperCase()}
+                  </option>
+                ))}
+              </Select>
+            )}
+          </Field>
+          <Button
+            type="button"
+            variant="ghost"
+            disabled={!filtered}
+            onClick={() => {
+              setName("");
+              setParams({ status: null, file_type: null, filename: null, page: null });
+            }}
+          >
+            <FilterX aria-hidden="true" /> Reset filters
+          </Button>
+        </FilterBar>
       </form>
 
       {docs.error && <ErrorState error={docs.error} onRetry={docs.reload} />}
-      {docs.loading && !docs.data && <Loading />}
+      {!docs.data && !docs.error && <TableSkeleton cols={6} label="Loading documents" />}
       {docs.data && docs.data.total === 0 && (
-        <Empty>
-          {status || fileType || urlName ? "No documents match these filters." : "No documents uploaded yet."}
-        </Empty>
+        filtered ? (
+          <EmptyState icon={FilterX} title="No documents match these filters">
+            Try a different name or clear the filters.
+          </EmptyState>
+        ) : (
+          <EmptyState
+            icon={FileText}
+            title="No documents yet"
+            action={
+              <Link href="/upload" className={buttonVariants({ variant: "primary" })}>
+                <Upload aria-hidden="true" /> Upload Documents
+              </Link>
+            }
+          >
+            Upload PDFs, images or spreadsheets to start extracting invoices.
+          </EmptyState>
+        )
       )}
       {docs.data && docs.data.total > 0 && (
         <>
           <Table caption="Documents">
             <thead>
               <tr>
-                <Th>File</Th>
+                <Th>Document</Th>
                 <Th>Type</Th>
                 <Th>Status</Th>
                 <Th className="text-right">Pages</Th>
-                <Th className="text-right">Size</Th>
-                <Th>Uploaded</Th>
-                <Th>Problem</Th>
+                <Th className="hidden text-right md:table-cell">Size</Th>
+                <Th className="hidden lg:table-cell">Uploaded</Th>
+                <Th className="hidden xl:table-cell">Last updated</Th>
+                <Th className="w-12">
+                  <span className="sr-only">Actions</span>
+                </Th>
               </tr>
             </thead>
             <tbody>
               {docs.data.items.map((d) => (
-                <Tr key={d.id}>
-                  <Td className="max-w-72 truncate">
-                    <Link href={`/documents/${d.id}`} className="text-primary hover:underline" title={d.original_filename}>
+                <Tr
+                  key={d.id}
+                  className="cursor-pointer"
+                  onClick={(e) => {
+                    // Mouse convenience; the name link and the action menu are the keyboard paths.
+                    if (!(e.target as HTMLElement).closest("a,button,[role=menu]")) router.push(`/documents/${d.id}`);
+                  }}
+                >
+                  <Td className="max-w-80">
+                    <Link
+                      href={`/documents/${d.id}`}
+                      className="block truncate font-medium text-foreground hover:text-button-primary hover:underline"
+                      title={d.original_filename}
+                    >
                       {d.original_filename}
                     </Link>
-                    {d.duplicate_of_document_id && (
-                      <span className="ml-1 text-xs text-muted-foreground">(same file uploaded before)</span>
-                    )}
+                    {d.error_message ? (
+                      <p className="truncate text-xs text-error-foreground" title={d.error_message}>
+                        {d.error_message}
+                      </p>
+                    ) : d.duplicate_of_document_id ? (
+                      <p className="text-xs text-muted-foreground">Same file was uploaded before</p>
+                    ) : null}
                   </Td>
-                  <Td className="uppercase text-muted-foreground">{d.file_type}</Td>
+                  <Td className="text-xs font-medium text-secondary-foreground uppercase">{d.file_type}</Td>
                   <Td>
                     <StatusBadge status={d.status} />
                   </Td>
                   <Td className="text-right tabular-nums">{d.page_count ?? "—"}</Td>
-                  <Td className="text-right whitespace-nowrap tabular-nums">{formatBytes(d.size_bytes)}</Td>
-                  <Td className="whitespace-nowrap text-muted-foreground">{formatDateTime(d.created_at)}</Td>
-                  <Td className="max-w-80 truncate text-xs text-muted-foreground" title={d.error_message ?? undefined}>
-                    {d.error_message ?? ""}
+                  <Td className="hidden text-right whitespace-nowrap tabular-nums md:table-cell">{formatBytes(d.size_bytes)}</Td>
+                  <Td className="hidden whitespace-nowrap text-muted-foreground lg:table-cell">{formatShortDate(d.created_at)}</Td>
+                  <Td className="hidden whitespace-nowrap text-muted-foreground xl:table-cell">{formatShortDate(d.updated_at)}</Td>
+                  <Td>
+                    <RowActions label={`Actions for ${d.original_filename}`}>
+                      <Menu.LinkItem icon={Eye} href={`/documents/${d.id}`}>
+                        View details
+                      </Menu.LinkItem>
+                      <Menu.LinkItem icon={ExternalLink} href={fileUrl(d.id)} external>
+                        Preview in new tab
+                      </Menu.LinkItem>
+                      <Menu.Item icon={Download} onClick={() => void actions.download(d)}>
+                        Download original
+                      </Menu.Item>
+                      <Menu.LinkItem icon={GitCompare} href={`/verification?left=${d.id}`}>
+                        Cross-verify
+                      </Menu.LinkItem>
+                      <Menu.Separator />
+                      <Menu.Item
+                        icon={RotateCw}
+                        disabled={!canReprocess(d.status) || actions.busy === d.id}
+                        onClick={() => void actions.reprocess(d)}
+                      >
+                        Retry processing
+                      </Menu.Item>
+                    </RowActions>
                   </Td>
                 </Tr>
               ))}
             </tbody>
           </Table>
-          <Pagination
-            page={page}
-            pageSize={PAGE_SIZE}
-            total={docs.data.total}
-            onPage={(p) => setParams({ page: String(p) })}
-          />
+          <Pagination page={page} pageSize={PAGE_SIZE} total={docs.data.total} onPage={(p) => setParams({ page: String(p) })} />
         </>
       )}
+      {actions.dialog}
     </div>
   );
 }

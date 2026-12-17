@@ -13,14 +13,14 @@ import {
 
 import { cn } from "@/lib/utils";
 
-type Tone = "neutral" | "info" | "success" | "warning" | "danger";
+export type Tone = "neutral" | "info" | "success" | "warning" | "danger";
 
 const TONES: Record<Tone, string> = {
-  neutral: "border-border bg-muted text-foreground/80",
-  info: "border-blue-200 bg-blue-50 text-blue-800",
-  success: "border-emerald-200 bg-emerald-50 text-emerald-800",
-  warning: "border-amber-200 bg-amber-50 text-amber-900",
-  danger: "border-red-200 bg-red-50 text-red-800",
+  neutral: "border-border bg-table-header text-secondary-foreground",
+  info: "border-info/25 bg-info-background text-info-foreground",
+  success: "border-success/25 bg-success-background text-success-foreground",
+  warning: "border-warning/30 bg-warning-background text-warning-foreground",
+  danger: "border-error/25 bg-error-background text-error-foreground",
 };
 
 /** Color is never the only signal: every badge has an icon and a text label. */
@@ -40,7 +40,7 @@ export function Badge({
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-1 whitespace-nowrap rounded border px-1.5 py-0.5 text-xs font-medium",
+        "inline-flex items-center gap-1 rounded-sm border px-1.5 py-0.5 text-xs leading-4 font-medium whitespace-nowrap",
         TONES[tone],
         className,
       )}
@@ -51,7 +51,7 @@ export function Badge({
   );
 }
 
-const STATUS: Record<string, { tone: Tone; icon: LucideIcon; label: string; spin?: boolean }> = {
+export const STATUS_META: Record<string, { tone: Tone; icon: LucideIcon; label: string; spin?: boolean }> = {
   queued: { tone: "neutral", icon: CircleDashed, label: "Queued" },
   processing: { tone: "info", icon: Loader2, label: "Processing", spin: true },
   completed: { tone: "success", icon: CheckCircle2, label: "Completed" },
@@ -60,7 +60,7 @@ const STATUS: Record<string, { tone: Tone; icon: LucideIcon; label: string; spin
 };
 
 export function StatusBadge({ status }: { status: string }) {
-  const s = STATUS[status] ?? { tone: "neutral" as Tone, icon: Info, label: status };
+  const s = STATUS_META[status] ?? { tone: "neutral" as Tone, icon: Info, label: status };
   return (
     <Badge tone={s.tone} icon={s.icon} spin={s.spin}>
       {s.label}
@@ -68,22 +68,17 @@ export function StatusBadge({ status }: { status: string }) {
   );
 }
 
+export const SEVERITY_META: Record<string, { tone: Tone; icon: LucideIcon; label: string }> = {
+  error: { tone: "danger", icon: XCircle, label: "Error" },
+  warning: { tone: "warning", icon: AlertTriangle, label: "Warning" },
+  info: { tone: "neutral", icon: Info, label: "Info" },
+};
+
 export function SeverityBadge({ severity }: { severity: string }) {
-  if (severity === "error")
-    return (
-      <Badge tone="danger" icon={XCircle}>
-        Error
-      </Badge>
-    );
-  if (severity === "warning")
-    return (
-      <Badge tone="warning" icon={AlertTriangle}>
-        Warning
-      </Badge>
-    );
+  const s = SEVERITY_META[severity] ?? SEVERITY_META.info;
   return (
-    <Badge tone="neutral" icon={Info}>
-      Info
+    <Badge tone={s.tone} icon={s.icon}>
+      {s.label}
     </Badge>
   );
 }

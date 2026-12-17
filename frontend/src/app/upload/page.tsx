@@ -4,7 +4,7 @@ import { Suspense } from "react";
 import { Loading } from "@/components/ui/data";
 import { UploadView } from "@/components/views/upload";
 
-export const metadata: Metadata = { title: "Upload · Document Intelligence" };
+export const metadata: Metadata = { title: "Upload Documents" };
 
 // The view reads URL state on the client, so it renders inside a Suspense boundary.
 export default function Page() {

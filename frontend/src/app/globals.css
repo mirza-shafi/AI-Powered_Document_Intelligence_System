@@ -2,130 +2,237 @@
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 
-@custom-variant dark (&:is(.dark *));
+/*
+ * Cottage Document Intelligence design tokens.
+ * Every color in the app comes from this block. Components use the Tailwind utilities mapped
+ * in @theme below (bg-brand-primary, text-muted-foreground, bg-success-background, ...);
+ * no component hardcodes a hex value.
+ */
+:root {
+  /* Brand */
+  --brand-primary: #192f50;
+  --brand-accent: #e68124;
+
+  /* Sidebar */
+  --sidebar-background: #192f50;
+  --sidebar-active: #304463;
+  --sidebar-hover: #253b59;
+  --sidebar-text: #d4dce8;
+  --sidebar-muted: #a0b1c9;
+  --sidebar-active-text: #ffffff;
+  --sidebar-active-indicator: #e68124;
+  --sidebar-border: #304463;
+
+  /* Primary buttons */
+  --button-primary: #bf5b0b;
+  --button-primary-hover: #a84e0a;
+  --button-primary-pressed: #914309;
+  --button-primary-text: #ffffff;
+
+  /* Secondary buttons */
+  --button-secondary: #ffffff;
+  --button-secondary-hover: #f1f5f9;
+  --button-secondary-text: #192f50;
+  --button-secondary-border: #e1e6ed;
+
+  /* Application surfaces */
+  --background: #f5f7fa;
+  --navbar-background: #ffffff;
+  --card-background: #ffffff;
+  --table-header-background: #f8fafc;
+  --table-row-hover: #f8fafc;
+
+  /* Typography */
+  --foreground: #192f50;
+  --secondary-foreground: #334155;
+  --muted-foreground: #64748b;
+
+  /* Borders and inputs */
+  --border: #e1e6ed;
+  --input-background: #ffffff;
+  --input-border: #cbd5e1;
+  --focus-ring: #bf5b0b;
+
+  /* Semantic colors */
+  --success: #16a34a;
+  --success-background: #f0fdf4;
+  --success-foreground: #166534;
+
+  --warning: #d97706;
+  --warning-background: #fffbeb;
+  --warning-foreground: #92400e;
+
+  --error: #dc2626;
+  --error-background: #fef2f2;
+  --error-foreground: #991b1b;
+
+  --info: #2563eb;
+  --info-background: #eff6ff;
+  --info-foreground: #1d4ed8;
+
+  /* Disabled states */
+  --disabled-background: #e2e8f0;
+  --disabled-foreground: #64748b;
+
+  /* Layout (spec section 2.3) */
+  --sidebar-width: 248px;
+  --navbar-height: 64px;
+  --radius: 0.5rem; /* cards 8px; controls use radius-md (6px) */
+
+  /* Aliases consumed by shadcn/base-ui primitives, all pointing at the tokens above. */
+  --card: var(--card-background);
+  --card-foreground: var(--foreground);
+  --popover: var(--card-background);
+  --popover-foreground: var(--foreground);
+  --primary: var(--button-primary);
+  --primary-foreground: var(--button-primary-text);
+  --secondary: var(--button-secondary-hover);
+  --muted: var(--table-header-background);
+  --accent: var(--button-secondary-hover);
+  --accent-foreground: var(--foreground);
+  --destructive: var(--error);
+  --input: var(--input-border);
+  --ring: var(--focus-ring);
+}
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --font-heading: var(--font-sans);
-  --color-sidebar-ring: var(--sidebar-ring);
+
+  --color-brand-primary: var(--brand-primary);
+  --color-brand-accent: var(--brand-accent);
+
+  --color-sidebar: var(--sidebar-background);
+  --color-sidebar-active: var(--sidebar-active);
+  --color-sidebar-hover: var(--sidebar-hover);
+  --color-sidebar-text: var(--sidebar-text);
+  --color-sidebar-muted: var(--sidebar-muted);
+  --color-sidebar-active-text: var(--sidebar-active-text);
+  --color-sidebar-indicator: var(--sidebar-active-indicator);
   --color-sidebar-border: var(--sidebar-border);
-  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
-  --color-sidebar-accent: var(--sidebar-accent);
-  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
-  --color-sidebar-primary: var(--sidebar-primary);
-  --color-sidebar-foreground: var(--sidebar-foreground);
-  --color-sidebar: var(--sidebar);
-  --color-chart-5: var(--chart-5);
-  --color-chart-4: var(--chart-4);
-  --color-chart-3: var(--chart-3);
-  --color-chart-2: var(--chart-2);
-  --color-chart-1: var(--chart-1);
-  --color-ring: var(--ring);
-  --color-input: var(--input);
-  --color-border: var(--border);
-  --color-destructive: var(--destructive);
-  --color-accent-foreground: var(--accent-foreground);
-  --color-accent: var(--accent);
+
+  --color-button-primary: var(--button-primary);
+  --color-button-primary-hover: var(--button-primary-hover);
+  --color-button-primary-pressed: var(--button-primary-pressed);
+  --color-button-primary-text: var(--button-primary-text);
+  --color-button-secondary: var(--button-secondary);
+  --color-button-secondary-hover: var(--button-secondary-hover);
+  --color-button-secondary-text: var(--button-secondary-text);
+  --color-button-secondary-border: var(--button-secondary-border);
+
+  --color-background: var(--background);
+  --color-navbar: var(--navbar-background);
+  --color-card: var(--card-background);
+  --color-card-foreground: var(--card-foreground);
+  --color-table-header: var(--table-header-background);
+  --color-table-row-hover: var(--table-row-hover);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+
+  --color-foreground: var(--foreground);
+  --color-secondary-foreground: var(--secondary-foreground);
   --color-muted-foreground: var(--muted-foreground);
   --color-muted: var(--muted);
-  --color-secondary-foreground: var(--secondary-foreground);
-  --color-secondary: var(--secondary);
-  --color-primary-foreground: var(--primary-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
   --color-primary: var(--primary);
-  --color-popover-foreground: var(--popover-foreground);
-  --color-popover: var(--popover);
-  --color-card-foreground: var(--card-foreground);
-  --color-card: var(--card);
-  --radius-sm: calc(var(--radius) * 0.6);
-  --radius-md: calc(var(--radius) * 0.8);
-  --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) * 1.4);
-  --radius-2xl: calc(var(--radius) * 1.8);
-  --radius-3xl: calc(var(--radius) * 2.2);
-  --radius-4xl: calc(var(--radius) * 2.6);
-}
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-destructive: var(--destructive);
 
-:root {
-  /* Neutral surfaces, one blue accent (primary, ring, active nav). */
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.48 0.14 255);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.6 0.12 255);
-  --chart-1: oklch(0.87 0 0);
-  --chart-2: oklch(0.556 0 0);
-  --chart-3: oklch(0.439 0 0);
-  --chart-4: oklch(0.371 0 0);
-  --chart-5: oklch(0.269 0 0);
-  --radius: 0.375rem;
-  --sidebar: oklch(0.985 0 0);
-  --sidebar-foreground: oklch(0.145 0 0);
-  --sidebar-primary: oklch(0.48 0.14 255);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.97 0 0);
-  --sidebar-accent-foreground: oklch(0.205 0 0);
-  --sidebar-border: oklch(0.922 0 0);
-  --sidebar-ring: oklch(0.708 0 0);
-}
+  --color-border: var(--border);
+  --color-input: var(--input-border);
+  --color-input-background: var(--input-background);
+  --color-ring: var(--focus-ring);
 
-.dark {
-  --background: oklch(0.145 0 0);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.205 0 0);
-  --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.205 0 0);
-  --popover-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.922 0 0);
-  --primary-foreground: oklch(0.205 0 0);
-  --secondary: oklch(0.269 0 0);
-  --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.269 0 0);
-  --muted-foreground: oklch(0.708 0 0);
-  --accent: oklch(0.269 0 0);
-  --accent-foreground: oklch(0.985 0 0);
-  --destructive: oklch(0.704 0.191 22.216);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.556 0 0);
-  --chart-1: oklch(0.87 0 0);
-  --chart-2: oklch(0.556 0 0);
-  --chart-3: oklch(0.439 0 0);
-  --chart-4: oklch(0.371 0 0);
-  --chart-5: oklch(0.269 0 0);
-  --sidebar: oklch(0.205 0 0);
-  --sidebar-foreground: oklch(0.985 0 0);
-  --sidebar-primary: oklch(0.488 0.243 264.376);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.269 0 0);
-  --sidebar-accent-foreground: oklch(0.985 0 0);
-  --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: oklch(0.556 0 0);
+  --color-success: var(--success);
+  --color-success-background: var(--success-background);
+  --color-success-foreground: var(--success-foreground);
+  --color-warning: var(--warning);
+  --color-warning-background: var(--warning-background);
+  --color-warning-foreground: var(--warning-foreground);
+  --color-error: var(--error);
+  --color-error-background: var(--error-background);
+  --color-error-foreground: var(--error-foreground);
+  --color-info: var(--info);
+  --color-info-background: var(--info-background);
+  --color-info-foreground: var(--info-foreground);
+
+  --color-disabled: var(--disabled-background);
+  --color-disabled-foreground: var(--disabled-foreground);
+
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 8px;
+
+  --shadow-popover: 0 4px 16px -4px rgb(25 47 80 / 0.16), 0 1px 3px rgb(25 47 80 / 0.08);
+  --shadow-card: 0 1px 2px rgb(25 47 80 / 0.04);
+
+  --ease-sidebar: cubic-bezier(0.2, 0, 0, 1);
 }
 
 @layer base {
   * {
     @apply border-border outline-ring/50;
   }
-  body {
-    @apply bg-background text-foreground;
-  }
   html {
     @apply font-sans;
+    /* Keeps the page from shifting sideways when a scrollbar appears. */
+    scrollbar-gutter: stable;
+  }
+  body {
+    @apply bg-background text-sm text-foreground;
+    font-feature-settings: "cv11", "ss01";
+  }
+  :focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
+  }
+}
+
+/*
+ * Sidebar width is driven by an attribute on <html>, set before first paint from localStorage
+ * (see the inline script in app/layout.tsx), so a closed sidebar never flashes open on reload.
+ */
+.app-sidebar {
+  width: var(--sidebar-width);
+  transition: width 280ms var(--ease-sidebar);
+}
+html[data-sidebar="closed"] .app-sidebar {
+  width: 0;
+}
+
+/* Indeterminate progress: a short bar sliding across, used when the API reports no percentage. */
+@keyframes indeterminate {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(250%);
+  }
+}
+.progress-indeterminate {
+  animation: indeterminate 1.4s ease-in-out infinite;
+}
+
+@keyframes skeleton-pulse {
+  50% {
+    opacity: 0.55;
+  }
+}
+.skeleton {
+  animation: skeleton-pulse 1.6s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }

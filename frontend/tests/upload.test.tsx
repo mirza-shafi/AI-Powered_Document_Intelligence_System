@@ -57,7 +57,7 @@ describe("upload flow", () => {
     const user = userEvent.setup();
     render(<UploadView upload={upload} />);
 
-    await user.upload(screen.getByLabelText("choose files"), [pdf()]);
+    await user.upload(screen.getByLabelText("Choose files to upload"), [pdf()]);
     expect(screen.getByText("invoice-a.pdf")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: /Upload 1 file/ }));
@@ -90,7 +90,7 @@ describe("upload flow", () => {
     const user = userEvent.setup();
     render(<UploadView upload={upload} />);
 
-    await user.upload(screen.getByLabelText("choose files"), [pdf("notes.pdf")]);
+    await user.upload(screen.getByLabelText("Choose files to upload"), [pdf("notes.pdf")]);
     await user.click(screen.getByRole("button", { name: /Upload 1 file/ }));
 
     expect(await screen.findByText("Rejected")).toBeInTheDocument();
@@ -101,7 +101,7 @@ describe("upload flow", () => {
   it("removes a selected file before upload", async () => {
     const user = userEvent.setup();
     render(<UploadView upload={vi.fn()} />);
-    await user.upload(screen.getByLabelText("choose files"), [pdf("a.pdf"), pdf("b.pdf")]);
+    await user.upload(screen.getByLabelText("Choose files to upload"), [pdf("a.pdf"), pdf("b.pdf")]);
     await user.click(screen.getByRole("button", { name: "Remove a.pdf" }));
     expect(screen.queryByText("a.pdf")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Upload 1 file/ })).toBeEnabled();

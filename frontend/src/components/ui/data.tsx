@@ -1,11 +1,150 @@
 "use client";
 
-import { AlertCircle, ChevronLeft, ChevronRight, Inbox, Loader2, RefreshCw } from "lucide-react";
-import { useEffect, useRef } from "react";
+import {
+  AlertCircle,
+  ChevronLeft,
+  ChevronRight,
+  ChevronsLeft,
+  ChevronsRight,
+  Inbox,
+  Loader2,
+  RefreshCw,
+  type LucideIcon,
+} from "lucide-react";
+import Link from "next/link";
+import { useEffect, useId, useRef } from "react";
 
 import { Button } from "@/components/ui/button";
 import type { ApiError } from "@/lib/api/client";
 import { cn } from "@/lib/utils";
+
+// --- surfaces ----------------------------------------------------------------------------------
+
+export function Card({ className, ...props }: React.ComponentProps<"div">) {
+  return <div className={cn("rounded-lg border bg-card shadow-card", className)} {...props} />;
+}
+
+/** A titled card. The heading is an h2 so every page has a clean outline under its h1. */
+export function Section({
+  title,
+  description,
+  actions,
+  children,
+  className,
+  bodyClassName,
+  flush,
+}: {
+  title: string;
+  description?: React.ReactNode;
+  actions?: React.ReactNode;
+  children: React.ReactNode;
+  className?: string;
+  bodyClassName?: string;
+  /** Let a table run edge to edge instead of sitting inside the card padding. */
+  flush?: boolean;
+}) {
+  const id = `sec-${useId().replace(/:/g, "")}`;
+  return (
+    <section aria-labelledby={id} className={cn("min-w-0 rounded-lg border bg-card shadow-card", className)}>
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3 sm:px-5">
+        <div className="min-w-0">
+          <h2 id={id} className="text-base font-semibold">
+            {title}
+          </h2>
+          {description && <p className="mt-0.5 text-xs text-muted-foreground">{description}</p>}
+        </div>
+        {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+      </div>
+      <div className={cn(flush ? "" : "p-4 sm:p-5", bodyClassName)}>{children}</div>
+    </section>
+  );
+}
+
+export function PageHeader({
+  title,
+  description,
+  actions,
+  meta,
+}: {
+  title: React.ReactNode;
+  description?: React.ReactNode;
+  actions?: React.ReactNode;
+  meta?: React.ReactNode;
+}) {
+  return (
+    <header className="mb-6 flex flex-wrap items-start justify-between gap-4">
+      <div className="min-w-0">
+        <h1 id="page-title" className="text-2xl leading-8 font-semibold break-words">
+          {title}
+        </h1>
+        {description && <p className="mt-1 max-w-3xl text-sm text-muted-foreground">{description}</p>}
+        {meta && <div className="mt-2">{meta}</div>}
+      </div>
+      {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+    </header>
+  );
+}
+
+/** Filters sit in one row above the data they filter, wrapping on narrow screens. */
+export function FilterBar({ children, className }: { children: React.ReactNode; className?: string }) {
+  return <div className={cn("mb-4 flex flex-wrap items-end gap-3", className)}>{children}</div>;
+}
+
+// --- metrics -----------------------------------------------------------------------------------
+
+const METRIC_TONES = {
+  neutral: "bg-table-header text-brand-primary",
+  success: "bg-success-background text-success-foreground",
+  warning: "bg-warning-background text-warning-foreground",
+  danger: "bg-error-background text-error-foreground",
+  info: "bg-info-background text-info-foreground",
+} as const;
+
+/**
+ * One KPI. With `href` the whole card is a link (and says where it goes for screen readers);
+ * without it the card is static, so nothing looks clickable that is not.
+ */
+export function MetricCard({
+  label,
+  value,
+  icon: Icon,
+  tone = "neutral",
+  href,
+  hint,
+}: {
+  label: string;
+  value: React.ReactNode;
+  icon: LucideIcon;
+  tone?: keyof typeof METRIC_TONES;
+  href?: string;
+  hint?: string;
+}) {
+  const body = (
+    <>
+      <div className="flex items-start justify-between gap-2">
+        <p className="text-xs font-medium text-muted-foreground">{label}</p>
+        <span className={cn("flex size-8 items-center justify-center rounded-md", METRIC_TONES[tone])}>
+          <Icon className="size-[18px]" aria-hidden="true" />
+        </span>
+      </div>
+      <p className="mt-1 text-[28px] leading-9 font-semibold tabular-nums">{value}</p>
+      {hint && <p className="mt-0.5 text-xs text-muted-foreground">{hint}</p>}
+    </>
+  );
+  const base = "block rounded-lg border bg-card p-4 shadow-card";
+  if (!href) return <div className={base}>{body}</div>;
+  return (
+    <Link
+      href={href}
+      className={cn(
+        base,
+        "transition-colors duration-150 hover:border-brand-primary/30 hover:bg-table-row-hover active:bg-button-secondary-hover",
+      )}
+    >
+      {body}
+    </Link>
+  );
+}
 
 // --- tables ------------------------------------------------------------------------------------
 
@@ -14,11 +153,12 @@ export function Table({
   className,
   caption,
   children,
+  bordered = true,
   ...props
-}: React.ComponentProps<"table"> & { caption?: string }) {
+}: React.ComponentProps<"table"> & { caption?: string; bordered?: boolean }) {
   return (
-    <div className="overflow-x-auto rounded-md border">
-      <table className={cn("w-full border-collapse text-sm", className)} {...props}>
+    <div className={cn("overflow-x-auto", bordered && "rounded-lg border bg-card")}>
+      <table className={cn("w-full border-collapse text-[13px]", className)} {...props}>
         {caption && <caption className="sr-only">{caption}</caption>}
         {children}
       </table>
@@ -31,7 +171,7 @@ export function Th({ className, ...props }: React.ComponentProps<"th">) {
     <th
       scope="col"
       className={cn(
-        "border-b bg-muted/60 px-3 py-2 text-left text-xs font-medium whitespace-nowrap text-muted-foreground",
+        "h-9 border-b bg-table-header px-3 text-left text-xs font-semibold whitespace-nowrap text-secondary-foreground",
         className,
       )}
       {...props}
@@ -40,11 +180,16 @@ export function Th({ className, ...props }: React.ComponentProps<"th">) {
 }
 
 export function Td({ className, ...props }: React.ComponentProps<"td">) {
-  return <td className={cn("border-b px-3 py-1.5 align-top last:border-r-0", className)} {...props} />;
+  return <td className={cn("border-b px-3 py-2 align-middle", className)} {...props} />;
 }
 
 export function Tr({ className, ...props }: React.ComponentProps<"tr">) {
-  return <tr className={cn("hover:bg-muted/40 [&:last-child>td]:border-b-0", className)} {...props} />;
+  return (
+    <tr
+      className={cn("transition-colors duration-100 hover:bg-table-row-hover [&:last-child>td]:border-b-0", className)}
+      {...props}
+    />
+  );
 }
 
 // --- states ------------------------------------------------------------------------------------
@@ -58,93 +203,98 @@ export function Loading({ label = "Loading" }: { label?: string }) {
   );
 }
 
+export function Skeleton({ className }: { className?: string }) {
+  return <div aria-hidden="true" className={cn("skeleton rounded-md bg-disabled", className)} />;
+}
+
+/** Placeholder rows shaped like the table that is loading. */
+export function TableSkeleton({ rows = 6, cols = 5, label = "Loading" }: { rows?: number; cols?: number; label?: string }) {
+  return (
+    <div role="status" className="overflow-hidden rounded-lg border bg-card">
+      <span className="sr-only">{label}…</span>
+      <div className="h-9 border-b bg-table-header" />
+      {Array.from({ length: rows }, (_, r) => (
+        <div key={r} className="flex items-center gap-4 border-b px-3 py-3 last:border-b-0">
+          {Array.from({ length: cols }, (_, c) => (
+            <Skeleton key={c} className={cn("h-3.5", c === 0 ? "w-1/4" : "flex-1")} />
+          ))}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export function ErrorState({ error, onRetry }: { error: ApiError | Error; onRetry?: () => void }) {
   const code = "code" in error ? (error as ApiError).code : undefined;
   return (
-    <div role="alert" className="flex items-start gap-2 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-900">
-      <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-      <div className="flex-1">
-        <p>{error.message}</p>
-        {code && <p className="mt-0.5 font-mono text-xs text-red-800/80">{code}</p>}
+    <div
+      role="alert"
+      className="flex flex-wrap items-start gap-3 rounded-lg border border-error/25 bg-error-background p-3 text-sm text-error-foreground"
+    >
+      <AlertCircle className="mt-0.5 size-[18px] shrink-0" aria-hidden="true" />
+      <div className="min-w-0 flex-1">
+        <p className="font-medium">{error.message}</p>
+        {code && <p className="mt-0.5 font-mono text-xs opacity-80">{code}</p>}
       </div>
       {onRetry && (
-        <Button size="sm" variant="outline" onClick={onRetry}>
-          <RefreshCw aria-hidden="true" /> Retry
+        <Button size="sm" onClick={onRetry}>
+          <RefreshCw aria-hidden="true" /> Try again
         </Button>
       )}
     </div>
   );
 }
 
+/** Empty state: a quiet icon, one line of explanation, and an action when there is a sensible next step. */
+export function EmptyState({
+  icon: Icon = Inbox,
+  title,
+  children,
+  action,
+  className,
+}: {
+  icon?: LucideIcon;
+  title?: string;
+  children?: React.ReactNode;
+  action?: React.ReactNode;
+  className?: string;
+}) {
+  return (
+    <div
+      className={cn(
+        "flex flex-col items-center justify-center gap-2 rounded-lg border border-dashed bg-card px-6 py-10 text-center",
+        className,
+      )}
+    >
+      <span className="flex size-10 items-center justify-center rounded-full bg-table-header text-muted-foreground">
+        <Icon className="size-5" aria-hidden="true" />
+      </span>
+      {title && <p className="text-sm font-semibold">{title}</p>}
+      {children && <div className="max-w-md text-sm text-muted-foreground">{children}</div>}
+      {action && <div className="mt-2">{action}</div>}
+    </div>
+  );
+}
+
+/** Compact inline empty state for small panels. */
 export function Empty({ children }: { children: React.ReactNode }) {
   return (
-    <div className="flex items-center gap-2 rounded-md border border-dashed p-6 text-sm text-muted-foreground">
+    <div className="flex items-center gap-2 rounded-lg border border-dashed bg-card px-4 py-5 text-sm text-muted-foreground">
       <Inbox className="size-4 shrink-0" aria-hidden="true" />
       <div>{children}</div>
     </div>
   );
 }
 
-// --- layout ------------------------------------------------------------------------------------
-
-export function PageHeader({
-  title,
-  description,
-  actions,
-}: {
-  title: React.ReactNode;
-  description?: React.ReactNode;
-  actions?: React.ReactNode;
-}) {
-  return (
-    <header className="mb-4 flex flex-wrap items-end justify-between gap-3 border-b pb-3">
-      <div className="min-w-0">
-        <h1 id="page-title" className="truncate text-lg font-semibold">
-          {title}
-        </h1>
-        {description && <p className="text-sm text-muted-foreground">{description}</p>}
+/** Determinate progress for a real percentage; `value` undefined shows an honest indeterminate bar. */
+export function Progress({ value, label }: { value?: number; label: string }) {
+  if (value === undefined) {
+    return (
+      <div role="progressbar" aria-label={label} className="relative h-1.5 w-full min-w-16 overflow-hidden rounded-full bg-disabled">
+        <div className="progress-indeterminate absolute inset-y-0 left-0 w-2/5 rounded-full bg-info" />
       </div>
-      {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
-    </header>
-  );
-}
-
-export function Section({
-  title,
-  actions,
-  children,
-  className,
-}: {
-  title: string;
-  actions?: React.ReactNode;
-  children: React.ReactNode;
-  className?: string;
-}) {
-  const id = `sec-${title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
-  return (
-    <section aria-labelledby={id} className={cn("space-y-2", className)}>
-      <div className="flex items-center justify-between gap-2">
-        <h2 id={id} className="text-sm font-semibold">
-          {title}
-        </h2>
-        {actions}
-      </div>
-      {children}
-    </section>
-  );
-}
-
-export function Stat({ label, value, hint }: { label: string; value: React.ReactNode; hint?: React.ReactNode }) {
-  return (
-    <div className="rounded-md border px-3 py-2">
-      <dt className="text-xs text-muted-foreground">{label}</dt>
-      <dd className="text-xl font-semibold tabular-nums">{value}</dd>
-      {hint && <dd className="text-xs text-muted-foreground">{hint}</dd>}
-    </div>
-  );
-}
-
-export function Progress({ value, label }: { value: number; label: string }) {
+    );
+  }
   const v = Math.max(0, Math.min(100, Math.round(value)));
   return (
     <div
@@ -153,9 +303,9 @@ export function Progress({ value, label }: { value: number; label: string }) {
       aria-valuemin={0}
       aria-valuemax={100}
       aria-valuenow={v}
-      className="h-1.5 w-full min-w-16 overflow-hidden rounded bg-muted"
+      className="h-1.5 w-full min-w-16 overflow-hidden rounded-full bg-disabled"
     >
-      <div className="h-full bg-primary transition-[width] duration-300" style={{ width: `${v}%` }} />
+      <div className="h-full rounded-full bg-info transition-[width] duration-300" style={{ width: `${v}%` }} />
     </div>
   );
 }
@@ -178,19 +328,25 @@ export function Pagination({
   const from = (page - 1) * pageSize + 1;
   const to = Math.min(total, page * pageSize);
   return (
-    <nav aria-label="Pagination" className="flex items-center justify-between gap-2 pt-2 text-xs text-muted-foreground">
-      <span>
-        {from}–{to} of {total}
+    <nav aria-label="Pagination" className="flex flex-wrap items-center justify-between gap-2 pt-3 text-xs text-muted-foreground">
+      <span className="tabular-nums">
+        Showing {from}–{to} of {total}
       </span>
       <div className="flex items-center gap-1">
-        <Button size="sm" variant="outline" disabled={page <= 1} onClick={() => onPage(page - 1)} aria-label="Previous page">
+        <Button size="icon-sm" disabled={page <= 1} onClick={() => onPage(1)} aria-label="First page">
+          <ChevronsLeft aria-hidden="true" />
+        </Button>
+        <Button size="icon-sm" disabled={page <= 1} onClick={() => onPage(page - 1)} aria-label="Previous page">
           <ChevronLeft aria-hidden="true" />
         </Button>
-        <span className="px-1 tabular-nums">
+        <span className="px-2 tabular-nums" aria-current="page">
           Page {page} of {pages}
         </span>
-        <Button size="sm" variant="outline" disabled={page >= pages} onClick={() => onPage(page + 1)} aria-label="Next page">
+        <Button size="icon-sm" disabled={page >= pages} onClick={() => onPage(page + 1)} aria-label="Next page">
           <ChevronRight aria-hidden="true" />
+        </Button>
+        <Button size="icon-sm" disabled={page >= pages} onClick={() => onPage(pages)} aria-label="Last page">
+          <ChevronsRight aria-hidden="true" />
         </Button>
       </div>
     </nav>
@@ -199,37 +355,43 @@ export function Pagination({
 
 // --- tabs --------------------------------------------------------------------------------------
 
-/** WAI-ARIA tabs with arrow-key navigation. Panels stay mounted only while selected. */
+/** WAI-ARIA tabs with arrow/Home/End keys. Only the selected panel is mounted. */
 export function Tabs({
   label,
   tabs,
   value,
   onChange,
+  className,
 }: {
   label: string;
   tabs: { id: string; label: React.ReactNode; content: React.ReactNode }[];
   value: string;
   onChange: (id: string) => void;
+  className?: string;
 }) {
   const refs = useRef<Record<string, HTMLButtonElement | null>>({});
   function onKey(e: React.KeyboardEvent, i: number) {
-    const delta = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
-    if (!delta) return;
+    let next: number | null = null;
+    if (e.key === "ArrowRight") next = (i + 1) % tabs.length;
+    else if (e.key === "ArrowLeft") next = (i - 1 + tabs.length) % tabs.length;
+    else if (e.key === "Home") next = 0;
+    else if (e.key === "End") next = tabs.length - 1;
+    if (next === null) return;
     e.preventDefault();
-    const next = tabs[(i + delta + tabs.length) % tabs.length];
-    onChange(next.id);
-    refs.current[next.id]?.focus();
+    onChange(tabs[next].id);
+    refs.current[tabs[next].id]?.focus();
   }
   const current = tabs.find((t) => t.id === value) ?? tabs[0];
   return (
-    <div>
-      <div role="tablist" aria-label={label} className="mb-3 flex gap-1 overflow-x-auto border-b">
+    <div className={className}>
+      <div role="tablist" aria-label={label} className="mb-4 flex gap-1 overflow-x-auto border-b">
         {tabs.map((t, i) => (
           <button
             key={t.id}
             ref={(el) => {
               refs.current[t.id] = el;
             }}
+            type="button"
             role="tab"
             id={`tab-${t.id}`}
             aria-selected={t.id === current.id}
@@ -238,15 +400,17 @@ export function Tabs({
             onClick={() => onChange(t.id)}
             onKeyDown={(e) => onKey(e, i)}
             className={cn(
-              "-mb-px cursor-pointer border-b-2 px-3 py-1.5 text-sm whitespace-nowrap text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
-              t.id === current.id ? "border-primary font-medium text-foreground" : "border-transparent",
+              "-mb-px cursor-pointer border-b-2 px-3 py-2 text-[13px] font-medium whitespace-nowrap transition-colors duration-150 focus-visible:outline-offset-[-2px]",
+              t.id === current.id
+                ? "border-brand-accent text-foreground"
+                : "border-transparent text-muted-foreground hover:text-foreground",
             )}
           >
             {t.label}
           </button>
         ))}
       </div>
-      <div role="tabpanel" id={`panel-${current.id}`} aria-labelledby={`tab-${current.id}`} tabIndex={0}>
+      <div role="tabpanel" id={`panel-${current.id}`} aria-labelledby={`tab-${current.id}`} tabIndex={0} className="min-w-0">
         {current.content}
       </div>
     </div>
@@ -255,7 +419,7 @@ export function Tabs({
 
 // --- confirm dialog ------------------------------------------------------------------------------
 
-/** Native <dialog>: focus is trapped and Escape closes it without extra code. */
+/** Native <dialog>: the browser traps focus, handles Escape and returns focus to the opener. */
 export function ConfirmDialog({
   open,
   title,
@@ -264,6 +428,7 @@ export function ConfirmDialog({
   onConfirm,
   onCancel,
   busy,
+  destructive,
 }: {
   open: boolean;
   title: string;
@@ -272,8 +437,10 @@ export function ConfirmDialog({
   onConfirm: () => void;
   onCancel: () => void;
   busy?: boolean;
+  destructive?: boolean;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
   useEffect(() => {
     const d = ref.current;
     if (!d) return;
@@ -283,22 +450,22 @@ export function ConfirmDialog({
   return (
     <dialog
       ref={ref}
-      aria-labelledby="confirm-title"
+      aria-labelledby={titleId}
       onCancel={(e) => {
         e.preventDefault();
-        onCancel();
+        if (!busy) onCancel();
       }}
-      className="m-auto w-full max-w-md rounded-md border p-4 shadow-lg backdrop:bg-black/30"
+      className="confirm-dialog m-auto w-[calc(100%-2rem)] max-w-md rounded-lg border bg-card p-5 text-foreground shadow-popover backdrop:bg-brand-primary/40"
     >
-      <h2 id="confirm-title" className="text-base font-semibold">
+      <h2 id={titleId} className="text-base font-semibold">
         {title}
       </h2>
-      <div className="mt-2 text-sm text-muted-foreground">{children}</div>
-      <div className="mt-4 flex justify-end gap-2">
-        <Button variant="outline" onClick={onCancel} disabled={busy}>
+      <div className="mt-2 text-sm text-secondary-foreground">{children}</div>
+      <div className="mt-5 flex justify-end gap-2">
+        <Button onClick={onCancel} disabled={busy}>
           Cancel
         </Button>
-        <Button onClick={onConfirm} disabled={busy}>
+        <Button variant={destructive ? "danger" : "primary"} onClick={onConfirm} loading={busy}>
           {confirmLabel}
         </Button>
       </div>
@@ -312,5 +479,15 @@ export function LiveStatus({ message }: { message: string }) {
     <p role="status" aria-live="polite" className="sr-only">
       {message}
     </p>
+  );
+}
+
+/** Key/value pair for detail panels. */
+export function KV({ k, v, mono, className }: { k: string; v: React.ReactNode; mono?: boolean; className?: string }) {
+  return (
+    <div className={cn("min-w-0", className)}>
+      <dt className="text-xs text-muted-foreground">{k}</dt>
+      <dd className={cn("mt-0.5 text-sm break-words", mono && "font-mono text-xs")}>{v ?? "—"}</dd>
+    </div>
   );
 }

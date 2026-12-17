@@ -1,24 +1,42 @@
+import { ArrowRight, ChevronRight } from "lucide-react";
 import Link from "next/link";
 
 import { StatusBadge } from "@/components/ui/badges";
 import { Table, Td, Th, Tr } from "@/components/ui/data";
 import type { HistoryEvent, HistoryListItem } from "@/lib/api/client";
 import { formatDateTime, humanize } from "@/lib/format";
+import { cn } from "@/lib/utils";
 
 type Row = HistoryEvent & Partial<Pick<HistoryListItem, "document_id" | "document_filename">>;
 
-/** Event details are small JSON objects; show them as key: value pairs, never as raw HTML. */
-function Details({ details }: { details: Row["details"] }) {
-  if (!details) return null;
+const FAILURE = new Set(["stage_failed", "job_failed"]);
+
+function value(v: unknown): string {
+  if (v === null || v === undefined) return "—";
+  if (Array.isArray(v)) return v.map(value).join(", ") || "—";
+  if (typeof v === "object") return JSON.stringify(v);
+  return String(v);
+}
+
+/** Event details are small JSON objects; they render as text key/value pairs, never as HTML. */
+function Details({ details, failure }: { details: Row["details"]; failure: boolean }) {
+  const entries = Object.entries(details ?? {});
+  if (!entries.length) return null;
   return (
-    <dl className="flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
-      {Object.entries(details).map(([k, v]) => (
-        <div key={k} className="flex gap-1">
-          <dt>{humanize(k)}:</dt>
-          <dd className="font-mono text-foreground/80">{Array.isArray(v) ? v.join(", ") || "—" : String(v)}</dd>
-        </div>
-      ))}
-    </dl>
+    <details className="group mt-1" open={failure}>
+      <summary className="inline-flex cursor-pointer list-none items-center gap-1 text-xs font-medium text-secondary-foreground hover:text-foreground [&::-webkit-details-marker]:hidden">
+        <ChevronRight className="size-3.5 transition-transform duration-200 group-open:rotate-90" aria-hidden="true" />
+        {failure ? "Error log" : "Execution details"} ({entries.length})
+      </summary>
+      <dl className="mt-1.5 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 rounded-md border bg-table-header px-3 py-2 text-xs">
+        {entries.map(([k, v]) => (
+          <div key={k} className="contents">
+            <dt className="text-muted-foreground">{humanize(k)}</dt>
+            <dd className="font-mono break-all text-secondary-foreground">{value(v)}</dd>
+          </div>
+        ))}
+      </dl>
+    </details>
   );
 }
 
@@ -30,41 +48,56 @@ export function HistoryTable({ rows, showDocument }: { rows: Row[]; showDocument
           <Th>Time</Th>
           {showDocument && <Th>Document</Th>}
           <Th>Event</Th>
-          <Th>Stage</Th>
+          <Th className="hidden md:table-cell">Stage</Th>
           <Th>Status change</Th>
-          <Th>Details</Th>
+          <Th className="min-w-64">Details</Th>
         </tr>
       </thead>
       <tbody>
-        {rows.map((e) => (
-          <Tr key={e.id}>
-            <Td className="whitespace-nowrap text-muted-foreground">{formatDateTime(e.created_at)}</Td>
-            {showDocument && (
-              <Td className="max-w-56 truncate">
-                <Link href={`/documents/${e.document_id}`} className="text-primary hover:underline">
-                  {e.document_filename}
-                </Link>
+        {rows.map((e) => {
+          const failure = FAILURE.has(e.event);
+          return (
+            <Tr key={e.id} className="[&>td]:align-top">
+              <Td className="whitespace-nowrap text-muted-foreground">
+                <time dateTime={e.created_at}>{formatDateTime(e.created_at)}</time>
               </Td>
-            )}
-            <Td className="whitespace-nowrap">{humanize(e.event)}</Td>
-            <Td className="whitespace-nowrap text-muted-foreground">{humanize(e.stage)}</Td>
-            <Td className="whitespace-nowrap">
-              {e.to_status ? (
-                <span className="flex items-center gap-1">
-                  {e.from_status && <StatusBadge status={e.from_status} />}
-                  {e.from_status && <span aria-label="to">→</span>}
-                  <StatusBadge status={e.to_status} />
-                </span>
-              ) : (
-                "—"
+              {showDocument && (
+                <Td className="max-w-56">
+                  <Link
+                    href={`/documents/${e.document_id}`}
+                    className="block truncate font-medium text-foreground hover:text-button-primary hover:underline"
+                    title={e.document_filename}
+                  >
+                    {e.document_filename}
+                  </Link>
+                </Td>
               )}
-            </Td>
-            <Td className="max-w-md">
-              {e.message && <p className="text-sm">{e.message}</p>}
-              <Details details={e.details} />
-            </Td>
-          </Tr>
-        ))}
+              <Td className={cn("whitespace-nowrap font-medium", failure && "text-error-foreground")}>{humanize(e.event)}</Td>
+              <Td className="hidden whitespace-nowrap text-secondary-foreground md:table-cell">{humanize(e.stage)}</Td>
+              <Td className="whitespace-nowrap">
+                {e.to_status ? (
+                  <span className="flex items-center gap-1">
+                    {e.from_status && <StatusBadge status={e.from_status} />}
+                    {e.from_status && (
+                      <>
+                        <ArrowRight className="size-3.5 text-muted-foreground" aria-hidden="true" />
+                        <span className="sr-only">to</span>
+                      </>
+                    )}
+                    <StatusBadge status={e.to_status} />
+                  </span>
+                ) : (
+                  <span className="text-muted-foreground">—</span>
+                )}
+              </Td>
+              <Td className="max-w-md">
+                {e.message && <p className={cn("text-[13px]", failure && "text-error-foreground")}>{e.message}</p>}
+                <Details details={e.details} failure={failure} />
+                {!e.message && !Object.keys(e.details ?? {}).length && <span className="text-muted-foreground">—</span>}
+              </Td>
+            </Tr>
+          );
+        })}
       </tbody>
     </Table>
   );

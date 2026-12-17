@@ -1,13 +1,29 @@
 "use client";
 
-import { ExternalLink, Plus, RotateCcw, Trash2, Undo2 } from "lucide-react";
+import {
+  CheckCircle2,
+  ExternalLink,
+  Eye,
+  EyeOff,
+  FileText,
+  FilterX,
+  ListChecks,
+  Plus,
+  RefreshCw,
+  RotateCcw,
+  Trash2,
+  Undo2,
+} from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 
+import { downloadOriginal, fileUrl } from "@/components/document-actions";
+import { DocumentViewer } from "@/components/document-viewer";
 import { Badge, StatusBadge } from "@/components/ui/badges";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Empty,
+  EmptyState,
   ErrorState,
   LiveStatus,
   Loading,
@@ -15,20 +31,23 @@ import {
   Pagination,
   Section,
   Table,
+  TableSkeleton,
   Td,
   Th,
   Tr,
 } from "@/components/ui/data";
-import { Field, Input, Label, Select, Textarea } from "@/components/ui/form";
+import { Field, Input, Label, SearchInput, Select, Textarea } from "@/components/ui/form";
+import { IconButton } from "@/components/ui/overlay";
+import { useToast } from "@/components/ui/toast";
 import { FindingsTable } from "@/components/views/document-detail";
 import { useApi, useDebounced } from "@/hooks/use-api";
 import { pageParam, useUrlParams } from "@/hooks/use-url-params";
 import {
   api,
-  apiUrl,
   ApiError,
   qs,
   type CorrectionOut,
+  type DocumentDetail,
   type InvoiceOut,
   type InvoiceSearchItem,
   type Page,
@@ -71,18 +90,20 @@ export function ReviewView() {
   const [params, setParams] = useUrlParams();
   const selected = params.get("invoice");
   return (
-    <div>
+    <div className="mx-auto max-w-[1800px]">
       <PageHeader
-        title="Validation and review"
-        description="Correct extracted fields and line items. Saving re-runs validation on the invoice."
+        title="Validation & Review"
+        description="Check invoices the validation rules flagged, correct extracted values and save. Saving re-runs every rule on the server."
       />
-      <div className="grid grid-cols-1 gap-6 xl:grid-cols-[24rem_minmax(0,1fr)]">
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-[26rem_minmax(0,1fr)]">
         <ReviewQueue selected={selected} onSelect={(id) => setParams({ invoice: id })} />
         <div className="min-w-0">
           {selected ? (
             <InvoiceEditor key={selected} invoiceId={selected} />
           ) : (
-            <Empty>Choose an invoice from the list to review it.</Empty>
+            <EmptyState icon={ListChecks} title="Select an invoice to review">
+              Choose an invoice from the list to see its validation findings and correct its fields.
+            </EmptyState>
           )}
         </div>
       </div>
@@ -94,90 +115,132 @@ function ReviewQueue({ selected, onSelect }: { selected: string | null; onSelect
   const [params, setParams] = useUrlParams();
   const scope = params.get("scope") ?? "review";
   const page = pageParam(params);
-  const [number, setNumber] = useState(params.get("number") ?? "");
-  const debounced = useDebounced(number.trim());
   const urlNumber = params.get("number") ?? "";
+  const urlSupplier = params.get("supplier") ?? "";
+  const [number, setNumber] = useState(urlNumber);
+  const [supplier, setSupplier] = useState(urlSupplier);
+  const dNumber = useDebounced(number.trim());
+  const dSupplier = useDebounced(supplier.trim());
   useEffect(() => {
-    if (debounced !== urlNumber) setParams({ number: debounced, page: null });
-  }, [debounced, urlNumber, setParams]);
+    if (dNumber !== urlNumber || dSupplier !== urlSupplier) setParams({ number: dNumber, supplier: dSupplier, page: null });
+  }, [dNumber, dSupplier, urlNumber, urlSupplier, setParams]);
+  const filtered = scope !== "review" || Boolean(urlNumber || urlSupplier);
 
   const list = useApi<Page<InvoiceSearchItem>>(
     `/api/v1/search/invoices${qs({
-      requires_review: scope === "review" ? true : undefined,
+      requires_review: scope === "review" ? true : scope === "valid" ? false : undefined,
       invoice_number: urlNumber,
+      supplier: urlSupplier,
       page,
       page_size: PAGE_SIZE,
     })}`,
   );
 
   return (
-    <Section title="Invoices">
-      <div className="grid grid-cols-2 gap-2">
-        <Field id="review-scope" label="Show">
+    <Section
+      title="Invoices"
+      description={list.data ? `${list.data.total} invoice${list.data.total === 1 ? "" : "s"}` : undefined}
+      flush
+      className="xl:sticky xl:top-[88px] xl:self-start"
+      actions={
+        <Button size="sm" loading={list.loading} onClick={list.reload}>
+          {!list.loading && <RefreshCw aria-hidden="true" />} Refresh
+        </Button>
+      }
+    >
+      <div className="grid grid-cols-1 gap-3 border-b p-4 sm:grid-cols-2">
+        <Field id="review-scope" label="Review status">
           {(a) => (
-            <Select {...a} value={scope} onChange={(e) => setParams({ scope: e.target.value, page: null })}>
+            <Select {...a} value={scope} onChange={(e) => setParams({ scope: e.target.value === "review" ? null : e.target.value, page: null })}>
               <option value="review">Needs review</option>
+              <option value="valid">Passed validation</option>
               <option value="all">All invoices</option>
             </Select>
           )}
         </Field>
         <Field id="review-number" label="Invoice number">
-          {(a) => <Input {...a} type="search" value={number} onChange={(e) => setNumber(e.target.value)} />}
+          {(a) => (
+            <SearchInput {...a} value={number} onChange={setNumber} onClear={() => setParams({ number: null, page: null })} maxLength={200} />
+          )}
         </Field>
+        <Field id="review-supplier" label="Supplier" className="sm:col-span-2">
+          {(a) => (
+            <SearchInput {...a} value={supplier} onChange={setSupplier} onClear={() => setParams({ supplier: null, page: null })} maxLength={200} />
+          )}
+        </Field>
+        <div className="sm:col-span-2">
+          <Button
+            size="sm"
+            variant="ghost"
+            disabled={!filtered}
+            onClick={() => {
+              setNumber("");
+              setSupplier("");
+              setParams({ scope: null, number: null, supplier: null, page: null });
+            }}
+          >
+            <FilterX aria-hidden="true" /> Reset filters
+          </Button>
+        </div>
       </div>
-      {list.error && <ErrorState error={list.error} onRetry={list.reload} />}
-      {!list.data && !list.error && <Loading label="Loading invoices" />}
-      {list.data && list.data.total === 0 && (
-        <Empty>{scope === "review" ? "No invoices need review." : "No invoices match."}</Empty>
-      )}
-      {list.data && list.data.total > 0 && (
-        <>
-          <Table caption="Invoices to review">
-            <thead>
-              <tr>
-                <Th>Invoice</Th>
-                <Th>Supplier</Th>
-                <Th className="text-right">Total</Th>
-              </tr>
-            </thead>
-            <tbody>
-              {list.data.items.map((inv) => (
-                <Tr key={inv.id} className={cn(selected === inv.id && "bg-blue-50/60")}>
-                  <Td>
+      <div className="p-4">
+        {list.error && <ErrorState error={list.error} onRetry={list.reload} />}
+        {!list.data && !list.error && <TableSkeleton rows={5} cols={3} label="Loading invoices" />}
+        {list.data && list.data.total === 0 && (
+          <EmptyState icon={CheckCircle2} title={scope === "review" && !filtered ? "Nothing needs review" : "No invoices match"}>
+            {scope === "review" && !filtered ? "Every extracted invoice passed validation." : "Try different filters."}
+          </EmptyState>
+        )}
+        {list.data && list.data.total > 0 && (
+          <>
+            <ul aria-label="Invoices to review" className="divide-y rounded-lg border">
+              {list.data.items.map((inv) => {
+                const current = selected === inv.id;
+                return (
+                  <li key={inv.id} className="relative">
+                    {current && <span aria-hidden="true" className="absolute inset-y-0 left-0 w-[3px] bg-brand-accent" />}
                     <button
                       type="button"
                       onClick={() => onSelect(inv.id)}
-                      aria-current={selected === inv.id ? "true" : undefined}
-                      className="cursor-pointer text-left text-primary hover:underline"
+                      aria-current={current ? "true" : undefined}
+                      className={cn(
+                        "flex w-full cursor-pointer items-start justify-between gap-3 px-3 py-2.5 text-left transition-colors duration-100 hover:bg-table-row-hover",
+                        current && "bg-table-row-hover",
+                      )}
                     >
-                      {inv.invoice_number ?? "(no number)"}
+                      <span className="min-w-0">
+                        <span className="block text-[13px] font-semibold">{inv.invoice_number ?? "(no number)"}</span>
+                        <span className="block truncate text-xs text-secondary-foreground">{inv.supplier_name ?? "Supplier not found"}</span>
+                        <span className="block truncate text-xs text-muted-foreground" title={inv.document_name}>
+                          {inv.document_name} · {sourceRef(inv)}
+                        </span>
+                      </span>
+                      <span className="flex shrink-0 flex-col items-end gap-1">
+                        <span className="text-[13px] font-medium tabular-nums">{formatAmount(inv.total, inv.currency)}</span>
+                        {inv.requires_review ? (
+                          <StatusBadge status="requires_review" />
+                        ) : (
+                          <Badge tone="success" icon={CheckCircle2}>
+                            Valid
+                          </Badge>
+                        )}
+                      </span>
                     </button>
-                    <div className="max-w-40 truncate text-xs text-muted-foreground" title={inv.document_name}>
-                      {inv.document_name}
-                    </div>
-                  </Td>
-                  <Td className="max-w-36 truncate" title={inv.supplier_name ?? undefined}>
-                    {inv.supplier_name ?? "—"}
-                  </Td>
-                  <Td className="text-right whitespace-nowrap tabular-nums">{formatAmount(inv.total, inv.currency)}</Td>
-                </Tr>
-              ))}
-            </tbody>
-          </Table>
-          <Pagination
-            page={page}
-            pageSize={PAGE_SIZE}
-            total={list.data.total}
-            onPage={(p) => setParams({ page: String(p) })}
-          />
-        </>
-      )}
+                  </li>
+                );
+              })}
+            </ul>
+            <Pagination page={page} pageSize={PAGE_SIZE} total={list.data.total} onPage={(p) => setParams({ page: String(p) })} />
+          </>
+        )}
+      </div>
     </Section>
   );
 }
 
 /** Loads one invoice and its correction history; the form below is re-created for each version. */
 export function InvoiceEditor({ invoiceId }: { invoiceId: string }) {
+  const toast = useToast();
   const fetched = useApi<InvoiceOut>(`/api/v1/invoices/${invoiceId}`);
   const corrections = useApi<Page<CorrectionOut>>(`/api/v1/invoices/${invoiceId}/corrections?page_size=50`);
   const [saved, setSaved] = useState<InvoiceOut>();
@@ -197,12 +260,13 @@ export function InvoiceEditor({ invoiceId }: { invoiceId: string }) {
         onSaved={(inv) => {
           setSaved(inv);
           const errors = (inv.validation_errors ?? []).filter((e) => e.severity === "error").length;
-          setNotice(
+          const msg =
             `Saved as version ${inv.version}. ` +
-              (inv.requires_review
-                ? `Validation still reports ${errors} error(s); the invoice stays in review.`
-                : "Validation passed; the invoice no longer needs review."),
-          );
+            (inv.requires_review
+              ? `Validation still reports ${errors} error(s); the invoice stays in review.`
+              : "Validation passed; the invoice no longer needs review.");
+          setNotice(msg);
+          toast.show(inv.requires_review ? "warning" : "success", "Changes saved", msg);
           corrections.reload();
         }}
         onReloadLatest={() => {
@@ -212,44 +276,43 @@ export function InvoiceEditor({ invoiceId }: { invoiceId: string }) {
           corrections.reload();
         }}
       />
-      <Section title="Validation findings">
-        {(invoice.validation_errors ?? []).length === 0 ? (
-          <Empty>No validation findings.</Empty>
-        ) : (
-          <FindingsTable inv={invoice} />
-        )}
+      <Section title="Validation findings" description="Re-evaluated by the server each time corrections are saved.">
+        {(invoice.validation_errors ?? []).length === 0 ? <Empty>No validation findings.</Empty> : <FindingsTable inv={invoice} />}
       </Section>
-      <Section title="Correction history">
-        {corrections.error && <ErrorState error={corrections.error} onRetry={corrections.reload} />}
-        {corrections.data && corrections.data.total === 0 && <Empty>No corrections yet.</Empty>}
-        {corrections.data && corrections.data.total > 0 && (
-          <Table caption="Correction history">
-            <thead>
-              <tr>
-                <Th>When</Th>
-                <Th>Version</Th>
-                <Th>Field</Th>
-                <Th>Old value</Th>
-                <Th>New value</Th>
-                <Th>By</Th>
-                <Th>Reason</Th>
-              </tr>
-            </thead>
-            <tbody>
-              {corrections.data.items.map((c) => (
-                <Tr key={c.id}>
-                  <Td className="whitespace-nowrap">{formatDateTime(c.created_at)}</Td>
-                  <Td className="tabular-nums">{c.invoice_version}</Td>
-                  <Td className="font-mono text-xs">{c.field_name}</Td>
-                  <Td className="text-muted-foreground">{c.old_value ?? "—"}</Td>
-                  <Td>{c.new_value ?? "—"}</Td>
-                  <Td>{c.corrected_by ?? "—"}</Td>
-                  <Td>{c.reason ?? "—"}</Td>
-                </Tr>
-              ))}
-            </tbody>
-          </Table>
-        )}
+      <Section title="Correction history" flush>
+        <div className="p-4">
+          {corrections.error && <ErrorState error={corrections.error} onRetry={corrections.reload} />}
+          {!corrections.data && !corrections.error && <Loading />}
+          {corrections.data && corrections.data.total === 0 && <Empty>No corrections yet.</Empty>}
+          {corrections.data && corrections.data.total > 0 && (
+            <Table caption="Correction history">
+              <thead>
+                <tr>
+                  <Th>When</Th>
+                  <Th>Version</Th>
+                  <Th>Field</Th>
+                  <Th>Old value</Th>
+                  <Th>New value</Th>
+                  <Th>By</Th>
+                  <Th>Reason</Th>
+                </tr>
+              </thead>
+              <tbody>
+                {corrections.data.items.map((c) => (
+                  <Tr key={c.id}>
+                    <Td className="whitespace-nowrap">{formatDateTime(c.created_at)}</Td>
+                    <Td className="tabular-nums">{c.invoice_version}</Td>
+                    <Td className="font-mono text-xs">{c.field_name}</Td>
+                    <Td className="text-muted-foreground line-through decoration-muted-foreground/50">{c.old_value ?? "—"}</Td>
+                    <Td className="font-medium">{c.new_value ?? "—"}</Td>
+                    <Td>{c.corrected_by ?? "—"}</Td>
+                    <Td>{c.reason ?? "—"}</Td>
+                  </Tr>
+                ))}
+              </tbody>
+            </Table>
+          )}
+        </div>
       </Section>
     </div>
   );
@@ -268,6 +331,7 @@ function InvoiceForm({
   onSaved: (inv: InvoiceOut) => void;
   onReloadLatest: () => void;
 }) {
+  const toast = useToast();
   const [draft, setDraft] = useState<Draft>(() => toDraft(invoice));
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<ApiError>();
@@ -304,6 +368,7 @@ function InvoiceForm({
 
   async function save(e: React.FormEvent) {
     e.preventDefault();
+    if (busy) return;
     setFormError(undefined);
     const clientErrors = validateDraft(draft);
     setErrors(clientErrors);
@@ -328,49 +393,58 @@ function InvoiceForm({
         setErrors(mapped);
       }
       setFormError(apiErr);
+      toast.show("error", "Changes not saved", apiErr.message);
       focusSummary();
     } finally {
       setBusy(false);
     }
   }
 
-  const fileUrl = apiUrl(`/api/v1/documents/${invoice.document_id}/file`);
-  const pdfPage = invoice.page_start ? `#page=${invoice.page_start}` : "";
+  const amountField = (f: string) => ["subtotal", "tax", "total"].includes(f);
 
   return (
-    <form onSubmit={save} noValidate aria-labelledby="invoice-form-title" className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 id="invoice-form-title" className="text-base font-semibold">
-          Invoice {invoice.invoice_number ?? "(no number)"}
-          <span className="ml-2 text-sm font-normal text-muted-foreground">
-            {sourceRef(invoice)} · version {invoice.version}
-          </span>
-        </h2>
+    <form onSubmit={save} noValidate aria-labelledby="invoice-form-title" className="space-y-4 rounded-lg border bg-card p-4 shadow-card sm:p-5">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h2 id="invoice-form-title" className="text-base font-semibold">
+            Invoice {invoice.invoice_number ?? "(no number)"}
+          </h2>
+          <p className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+            {invoice.requires_review ? (
+              <StatusBadge status="requires_review" />
+            ) : (
+              <Badge tone="success" icon={CheckCircle2}>
+                Valid
+              </Badge>
+            )}
+            <span>
+              {sourceRef(invoice)} · version {invoice.version}
+            </span>
+          </p>
+        </div>
         <div className="flex flex-wrap items-center gap-2">
-          {invoice.requires_review ? <StatusBadge status="requires_review" /> : <Badge tone="success">Valid</Badge>}
-          <Link href={`/documents/${invoice.document_id}`} className="text-sm text-primary hover:underline">
-            Document
+          <Link href={`/documents/${invoice.document_id}${invoice.page_start ? `?page=${invoice.page_start}` : ""}`} className={buttonVariants({ size: "sm" })}>
+            <FileText aria-hidden="true" /> Open document
           </Link>
-          <Button type="button" variant="outline" size="sm" onClick={() => setShowOriginal((s) => !s)}>
+          <Button type="button" size="sm" aria-expanded={showOriginal} onClick={() => setShowOriginal((s) => !s)}>
+            {showOriginal ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}
             {showOriginal ? "Hide original" : "Show original"}
           </Button>
           <a
-            href={`${fileUrl}${pdfPage}`}
+            href={`${fileUrl(invoice.document_id)}${invoice.page_start ? `#page=${invoice.page_start}` : ""}`}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-1 text-sm text-primary hover:underline"
+            className={buttonVariants({ size: "sm", variant: "ghost" })}
           >
-            <ExternalLink className="size-3.5" aria-hidden="true" /> New tab
+            <ExternalLink aria-hidden="true" /> New tab
           </a>
         </div>
       </div>
 
-      {showOriginal && (
-        <OriginalPreview url={`${fileUrl}${pdfPage}`} sheet={invoice.sheet_name} title={invoice.invoice_number} />
-      )}
+      {showOriginal && <OriginalPreview invoice={invoice} />}
 
       {invoice.review_reasons && invoice.review_reasons.length > 0 && (
-        <ul className="list-inside list-disc rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+        <ul className="list-inside list-disc rounded-md border border-warning/30 bg-warning-background px-3 py-2 text-[13px] text-warning-foreground">
           {invoice.review_reasons.map((r) => (
             <li key={r}>{r}</li>
           ))}
@@ -382,13 +456,13 @@ function InvoiceForm({
           ref={summaryRef}
           tabIndex={-1}
           role="alert"
-          className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="rounded-md border border-error/25 bg-error-background px-3 py-2 text-[13px] text-error-foreground"
         >
           {formError && (
-            <p className="font-medium">
+            <p className="flex flex-wrap items-center gap-2 font-medium">
               {formError.message}
               {formError.code === "VERSION_CONFLICT" && (
-                <Button type="button" size="sm" variant="outline" className="ml-2" onClick={onReloadLatest}>
+                <Button type="button" size="sm" onClick={onReloadLatest}>
                   <RotateCcw aria-hidden="true" /> Reload latest version
                 </Button>
               )}
@@ -413,28 +487,25 @@ function InvoiceForm({
       )}
 
       {notice && !formError && errorList.length === 0 && !pending && (
-        <p className="rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800">{notice}</p>
+        <p className="rounded-md border border-success/25 bg-success-background px-3 py-2 text-[13px] text-success-foreground">{notice}</p>
       )}
 
-      <fieldset className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <legend className="sr-only">Invoice fields</legend>
+      <fieldset className="grid grid-cols-1 gap-4 sm:grid-cols-2 2xl:grid-cols-4">
+        <legend className="mb-3 text-sm font-semibold">Invoice fields</legend>
         {HEADER_FIELDS.map((f) => (
-          <Field
-            key={f}
-            id={`f-${f}`}
-            label={FIELD_LABELS[f]}
-            error={errors[f]}
-            hint={f === "currency" ? "3-letter code" : undefined}
-          >
+          <Field key={f} id={`f-${f}`} label={FIELD_LABELS[f]} error={errors[f]} hint={f === "currency" ? "3-letter code" : undefined}>
             {(a) => (
               <Input
                 {...a}
                 type={f === "invoice_date" ? "date" : "text"}
-                inputMode={["subtotal", "tax", "total"].includes(f) ? "decimal" : undefined}
+                inputMode={amountField(f) ? "decimal" : undefined}
                 value={draft.fields[f]}
                 maxLength={f === "currency" ? 3 : undefined}
                 onChange={(e) => setField(f, f === "currency" ? e.target.value.toUpperCase() : e.target.value)}
-                className={["subtotal", "tax", "total"].includes(f) ? "text-right tabular-nums" : undefined}
+                className={cn(
+                  amountField(f) && "text-right tabular-nums",
+                  invoice[f] !== null && draft.fields[f].trim() === "" && "border-warning",
+                )}
               />
             )}
           </Field>
@@ -442,12 +513,12 @@ function InvoiceForm({
       </fieldset>
 
       <fieldset className="min-w-0 space-y-2">
-        <legend className="text-sm font-semibold">Line items</legend>
+        <legend className="mb-2 text-sm font-semibold">Line items</legend>
         <Table caption="Editable line items">
           <thead>
             <tr>
               <Th className="w-10">#</Th>
-              <Th>{LINE_LABELS.description}</Th>
+              <Th className="min-w-48">{LINE_LABELS.description}</Th>
               <Th className="w-28 text-right">{LINE_LABELS.quantity}</Th>
               <Th className="w-32 text-right">{LINE_LABELS.unit_price}</Th>
               <Th className="w-32 text-right">{LINE_LABELS.amount}</Th>
@@ -459,19 +530,19 @@ function InvoiceForm({
           <tbody>
             {draft.lines.length === 0 && (
               <tr>
-                <td colSpan={6} className="px-2 py-3 text-center text-sm text-muted-foreground">
+                <td colSpan={6} className="px-3 py-4 text-center text-[13px] text-muted-foreground">
                   No line items. Add one below.
                 </td>
               </tr>
             )}
             {draft.lines.map((l, i) => (
-              <Tr key={l.key} className={cn(l.deleted && "bg-red-50/50 text-muted-foreground line-through")}>
-                <Td className="tabular-nums">{l.id === null ? "new" : i + 1}</Td>
+              <Tr key={l.key} className={cn("[&>td]:align-top", l.deleted && "bg-error-background/60 text-muted-foreground line-through")}>
+                <Td className="pt-4 tabular-nums">{l.id === null ? "new" : i + 1}</Td>
                 {LINE_FIELDS.map((f) => {
                   const key = `${l.key}.${f}`;
                   const err = errors[key];
                   return (
-                    <Td key={f} className="align-top">
+                    <Td key={f}>
                       <Label htmlFor={`f-${key}`} className="sr-only">
                         {`${LINE_LABELS[f]}, line ${i + 1}`}
                       </Label>
@@ -483,67 +554,54 @@ function InvoiceForm({
                         aria-invalid={err ? true : undefined}
                         aria-describedby={err ? `f-${key}-error` : undefined}
                         onChange={(e) => setLine(l.key, { [f]: e.target.value })}
-                        className={f === "description" ? undefined : "text-right tabular-nums"}
+                        className={cn("h-9", f !== "description" && "text-right tabular-nums")}
                       />
                       {err && (
-                        <p id={`f-${key}-error`} className="mt-0.5 text-xs text-destructive no-underline">
+                        <p id={`f-${key}-error`} className="mt-0.5 text-xs text-error-foreground no-underline">
                           {err}
                         </p>
                       )}
                     </Td>
                   );
                 })}
-                <Td className="align-top">
-                  <Button
+                <Td>
+                  <IconButton
                     type="button"
-                    variant="ghost"
                     size="icon-sm"
                     onClick={() => removeLine(l)}
-                    aria-label={l.deleted ? `Restore line ${i + 1}` : `Delete line ${i + 1}`}
-                    title={l.deleted ? "Restore" : "Delete"}
+                    label={l.deleted ? `Restore line ${i + 1}` : `Delete line ${i + 1}`}
                   >
                     {l.deleted ? <Undo2 aria-hidden="true" /> : <Trash2 aria-hidden="true" />}
-                  </Button>
+                  </IconButton>
                 </Td>
               </Tr>
             ))}
           </tbody>
         </Table>
-        <Button type="button" variant="outline" size="sm" onClick={addLine}>
+        <Button type="button" size="sm" onClick={addLine}>
           <Plus aria-hidden="true" /> Add line item
         </Button>
       </fieldset>
 
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_16rem]">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-[1fr_16rem]">
         <Field id="f-reason" label="Reason (optional)">
           {(a) => (
-            <Textarea
-              {...a}
-              maxLength={500}
-              value={draft.reason}
-              onChange={(e) => setDraft((d) => ({ ...d, reason: e.target.value }))}
-            />
+            <Textarea {...a} maxLength={500} value={draft.reason} onChange={(e) => setDraft((d) => ({ ...d, reason: e.target.value }))} />
           )}
         </Field>
         <Field id="f-corrected-by" label="Corrected by (optional)">
           {(a) => (
-            <Input
-              {...a}
-              maxLength={128}
-              value={draft.correctedBy}
-              onChange={(e) => setDraft((d) => ({ ...d, correctedBy: e.target.value }))}
-            />
+            <Input {...a} maxLength={128} value={draft.correctedBy} onChange={(e) => setDraft((d) => ({ ...d, correctedBy: e.target.value }))} />
           )}
         </Field>
       </div>
 
-      <div className="flex items-center gap-2">
-        <Button type="submit" disabled={busy || !pending}>
+      <div className="flex flex-wrap items-center gap-2 border-t pt-4">
+        <Button type="submit" variant="primary" disabled={!pending} loading={busy}>
           {busy ? "Saving…" : "Save and revalidate"}
         </Button>
         <Button
           type="button"
-          variant="outline"
           disabled={busy || !pending}
           onClick={() => {
             setDraft(toDraft(invoice));
@@ -551,10 +609,10 @@ function InvoiceForm({
             setFormError(undefined);
           }}
         >
-          Discard changes
+          Cancel changes
         </Button>
-        <span className="text-xs text-muted-foreground">
-          {pending ? `${countChanges(pending.body)} change(s) not saved` : "No unsaved changes"}
+        <span className="text-xs text-muted-foreground" aria-live="polite">
+          {pending ? `${countChanges(pending.body)} unsaved change(s)` : "No unsaved changes"}
         </span>
       </div>
     </form>
@@ -572,13 +630,25 @@ function labelFor(key: string, lines: DraftLine[]): string {
   return `${LINE_LABELS[field as LineField] ?? field}, line ${i + 1}`;
 }
 
-function OriginalPreview({ url, sheet, title }: { url: string; sheet: string | null; title: string | null }) {
-  if (sheet) {
-    return (
-      <Empty>
-        This invoice comes from sheet “{sheet}” of a spreadsheet. Open the original in a new tab to check the row.
-      </Empty>
-    );
-  }
-  return <iframe src={url} title={`Original of invoice ${title ?? ""}`} className="h-[60vh] w-full rounded-md border" />;
+/** The same viewer as Document Details, opened at the invoice's first page. */
+function OriginalPreview({ invoice }: { invoice: InvoiceOut }) {
+  const toast = useToast();
+  const doc = useApi<DocumentDetail>(`/api/v1/documents/${invoice.document_id}`);
+  const [page, setPage] = useState(invoice.page_start ?? 1);
+  if (doc.error) return <ErrorState error={doc.error} onRetry={doc.reload} />;
+  if (!doc.data) return <Loading label="Loading preview" />;
+  const d = doc.data;
+  return (
+    <DocumentViewer
+      doc={d}
+      page={page}
+      onPageChange={setPage}
+      onDownload={() =>
+        void downloadOriginal(d.id, d.original_filename).catch((e: unknown) =>
+          toast.show("error", "Download failed", e instanceof Error ? e.message : undefined),
+        )
+      }
+      className="h-[65vh]"
+    />
+  );
 }

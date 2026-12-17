@@ -1,13 +1,25 @@
 "use client";
 
-import { Search as SearchIcon } from "lucide-react";
+import { ArrowRight, FileSearch, FilterX, Search as SearchIcon, SearchX, Sparkles } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 
 import { StatusBadge } from "@/components/ui/badges";
-import { Button } from "@/components/ui/button";
-import { Empty, ErrorState, Loading, PageHeader, Pagination, Table, Tabs, Td, Th, Tr } from "@/components/ui/data";
-import { Field, Input, Select } from "@/components/ui/form";
+import { Button, buttonVariants } from "@/components/ui/button";
+import {
+  EmptyState,
+  ErrorState,
+  Loading,
+  PageHeader,
+  Pagination,
+  Table,
+  TableSkeleton,
+  Tabs,
+  Td,
+  Th,
+  Tr,
+} from "@/components/ui/data";
+import { Field, Input, SearchInput, Select } from "@/components/ui/form";
 import { FILE_TYPES, STATUSES } from "@/components/views/documents-list";
 import { useApi } from "@/hooks/use-api";
 import { pageParam, useUrlParams } from "@/hooks/use-url-params";
@@ -21,22 +33,24 @@ export function SearchView() {
   const [params, setParams] = useUrlParams();
   const tab = params.get("tab") ?? "text";
   return (
-    <div>
+    <div className="mx-auto max-w-[1400px]">
       <PageHeader
         title="Search"
-        description="Keyword search over extracted text, invoice field filters, and semantic search by meaning."
+        description="Find text across every processed page, filter extracted invoices, or search passages by meaning."
       />
-      <Tabs
-        label="Search type"
-        value={tab}
-        // Each tab keeps its own query parameters; switching resets the page.
-        onChange={(t) => setParams({ tab: t === "text" ? null : t, page: null })}
-        tabs={[
-          { id: "text", label: "Keyword", content: <TextSearch /> },
-          { id: "invoices", label: "Invoice fields", content: <InvoiceSearch /> },
-          { id: "semantic", label: "Semantic", content: <SemanticSearch /> },
-        ]}
-      />
+      <div className="rounded-lg border bg-card p-4 shadow-card sm:p-5">
+        <Tabs
+          label="Search mode"
+          value={tab}
+          // Each mode keeps its own query parameters; switching resets the page.
+          onChange={(t) => setParams({ tab: t === "text" ? null : t, page: null })}
+          tabs={[
+            { id: "text", label: "Keyword", content: <TextSearch /> },
+            { id: "invoices", label: "Invoice fields", content: <InvoiceSearch /> },
+            { id: "semantic", label: "Semantic", content: <SemanticSearch /> },
+          ]}
+        />
+      </div>
     </div>
   );
 }
@@ -44,10 +58,10 @@ export function SearchView() {
 /** Highlights arrive as structured segments and render as <mark>; document text is never parsed as HTML. */
 export function Snippet({ parts }: { parts: TextHit["snippet"] }) {
   return (
-    <p className="text-sm break-words">
+    <p className="text-[13px] break-words text-secondary-foreground">
       {parts.map((p, i) =>
         p.highlight ? (
-          <mark key={i} className="rounded-sm bg-amber-100 px-0.5 text-foreground">
+          <mark key={i} className="rounded-sm bg-warning-background px-0.5 font-semibold text-foreground ring-1 ring-warning/30">
             {p.text}
           </mark>
         ) : (
@@ -58,6 +72,11 @@ export function Snippet({ parts }: { parts: TextHit["snippet"] }) {
   );
 }
 
+/** Opens the document with the viewer at the matching page. */
+function docHref(documentId: string, page?: number | null) {
+  return `/documents/${documentId}${page && page > 1 ? `?page=${page}` : ""}`;
+}
+
 function SearchBox({
   id,
   label,
@@ -65,7 +84,9 @@ function SearchBox({
   minLength,
   maxLength,
   onSubmit,
+  onClear,
   hint,
+  placeholder,
   children,
 }: {
   id: string;
@@ -74,7 +95,9 @@ function SearchBox({
   minLength: number;
   maxLength: number;
   onSubmit: (q: string) => void;
+  onClear: () => void;
   hint?: string;
+  placeholder?: string;
   children?: React.ReactNode;
 }) {
   const [q, setQ] = useState(initial);
@@ -82,23 +105,46 @@ function SearchBox({
     <form
       role="search"
       aria-label={`Search by ${label.toLowerCase()}`}
-      className="mb-4 flex flex-wrap items-end gap-3"
+      className="mb-5"
       onSubmit={(e) => {
         e.preventDefault();
         const t = q.trim();
         if (t.length >= minLength) onSubmit(t);
       }}
     >
-      <Field id={id} label={label} hint={hint} className="min-w-64 flex-1">
-        {(a) => (
-          <Input {...a} type="search" value={q} maxLength={maxLength} onChange={(e) => setQ(e.target.value)} />
-        )}
-      </Field>
-      {children}
-      <Button type="submit" disabled={q.trim().length < minLength}>
-        <SearchIcon aria-hidden="true" /> Search
-      </Button>
+      <div className="flex flex-wrap items-end gap-3">
+        <Field id={id} label={label} className="min-w-64 flex-1">
+          {(a) => (
+            <SearchInput
+              {...a}
+              aria-describedby={hint ? `${id}-hint` : undefined}
+              value={q}
+              maxLength={maxLength}
+              placeholder={placeholder}
+              onChange={setQ}
+              onClear={onClear}
+            />
+          )}
+        </Field>
+        {children}
+        <Button type="submit" variant="primary" disabled={q.trim().length < minLength}>
+          <SearchIcon aria-hidden="true" /> Search
+        </Button>
+      </div>
+      {hint && (
+        <p id={`${id}-hint`} className="mt-1.5 text-xs text-muted-foreground">
+          {hint}
+        </p>
+      )}
     </form>
+  );
+}
+
+function ViewDocument({ href }: { href: string }) {
+  return (
+    <Link href={href} className={buttonVariants({ size: "sm", variant: "ghost" })}>
+      View document <ArrowRight aria-hidden="true" />
+    </Link>
   );
 }
 
@@ -107,21 +153,21 @@ function TextSearch() {
   const q = params.get("q") ?? "";
   const fileType = params.get("file_type") ?? "";
   const page = pageParam(params);
-  const hits = useApi<Page<TextHit>>(
-    q ? `/api/v1/search/text${qs({ q, file_type: fileType, page, page_size: TEXT_PAGE_SIZE })}` : null,
-  );
+  const hits = useApi<Page<TextHit>>(q ? `/api/v1/search/text${qs({ q, file_type: fileType, page, page_size: TEXT_PAGE_SIZE })}` : null);
   return (
     <div>
       <SearchBox
         id="text-q"
         label="Words or phrase"
         hint='Supports "quoted phrases", OR, and -excluded words'
+        placeholder="e.g. freight charges"
         initial={q}
         minLength={1}
         maxLength={500}
         onSubmit={(v) => setParams({ q: v, page: null })}
+        onClear={() => setParams({ q: null, page: null })}
       >
-        <Field id="text-type" label="File type" className="w-32">
+        <Field id="text-type" label="File type" className="w-36">
           {(a) => (
             <Select {...a} value={fileType} onChange={(e) => setParams({ file_type: e.target.value, page: null })}>
               <option value="">Any</option>
@@ -134,37 +180,42 @@ function TextSearch() {
           )}
         </Field>
       </SearchBox>
-      {!q && <Empty>Enter words to search the extracted text of all pages.</Empty>}
+      {!q && (
+        <EmptyState icon={FileSearch} title="Search extracted text">
+          Enter words to search the text of every processed page, including OCR results.
+        </EmptyState>
+      )}
       {hits.error && <ErrorState error={hits.error} onRetry={hits.reload} />}
       {q && hits.loading && !hits.data && <Loading label="Searching" />}
-      {hits.data && hits.data.total === 0 && <Empty>No pages contain “{q}”.</Empty>}
+      {hits.data && hits.data.total === 0 && (
+        <EmptyState icon={SearchX} title="No matches">
+          No pages contain “{q}”{fileType ? ` in ${fileType.toUpperCase()} files` : ""}.
+        </EmptyState>
+      )}
       {hits.data && hits.data.total > 0 && (
         <>
           <p className="mb-2 text-xs text-muted-foreground" role="status">
             {hits.data.total} matching page{hits.data.total === 1 ? "" : "s"}
           </p>
-          <ol className="divide-y rounded-md border" aria-label="Keyword results">
+          <ol className="divide-y rounded-lg border" aria-label="Keyword results">
             {hits.data.items.map((h) => (
-              <li key={`${h.document_id}-${h.page_number}`} className="space-y-1 px-3 py-2">
-                <div className="flex flex-wrap items-baseline gap-x-2 text-sm">
-                  <Link href={`/documents/${h.document_id}?tab=pages`} className="font-medium text-primary hover:underline">
-                    {h.document_name}
-                  </Link>
-                  <span className="text-xs text-muted-foreground">
-                    {h.sheet_name ? `sheet ${h.sheet_name}` : `page ${h.page_number}`} · {h.file_type.toUpperCase()} · rank{" "}
-                    {h.rank.toFixed(3)}
-                  </span>
+              <li key={`${h.document_id}-${h.page_number}`} className="flex flex-wrap items-start justify-between gap-3 px-4 py-3">
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className="flex flex-wrap items-baseline gap-x-2">
+                    <Link href={docHref(h.document_id, h.page_number)} className="font-semibold text-foreground hover:text-button-primary hover:underline">
+                      {h.document_name}
+                    </Link>
+                    <span className="text-xs text-muted-foreground">
+                      {h.sheet_name ? `sheet ${h.sheet_name}` : `page ${h.page_number}`} · {h.file_type.toUpperCase()} · rank {h.rank.toFixed(3)}
+                    </span>
+                  </div>
+                  <Snippet parts={h.snippet} />
                 </div>
-                <Snippet parts={h.snippet} />
+                <ViewDocument href={docHref(h.document_id, h.page_number)} />
               </li>
             ))}
           </ol>
-          <Pagination
-            page={page}
-            pageSize={TEXT_PAGE_SIZE}
-            total={hits.data.total}
-            onPage={(p) => setParams({ page: String(p) })}
-          />
+          <Pagination page={page} pageSize={TEXT_PAGE_SIZE} total={hits.data.total} onPage={(p) => setParams({ page: String(p) })} />
         </>
       )}
     </div>
@@ -177,45 +228,35 @@ const INVOICE_FILTERS = [
   ["customer", "Customer"],
   ["document_name", "Document name"],
 ] as const;
+const INVOICE_KEYS = [
+  "invoice_number",
+  "supplier",
+  "customer",
+  "document_name",
+  "date_from",
+  "date_to",
+  "currency",
+  "status",
+  "requires_review",
+] as const;
+type InvoiceForm = Record<(typeof INVOICE_KEYS)[number], string>;
 
 function InvoiceSearch() {
   const [params, setParams] = useUrlParams();
   const page = pageParam(params);
-  const read = (k: string) => params.get(k) ?? "";
-  const [form, setForm] = useState(() => ({
-    invoice_number: read("invoice_number"),
-    supplier: read("supplier"),
-    customer: read("customer"),
-    document_name: read("document_name"),
-    date_from: read("date_from"),
-    date_to: read("date_to"),
-    currency: read("currency"),
-    status: read("status"),
-    requires_review: read("requires_review"),
-  }));
-  const applied = {
-    invoice_number: read("invoice_number"),
-    supplier: read("supplier"),
-    customer: read("customer"),
-    document_name: read("document_name"),
-    date_from: read("date_from"),
-    date_to: read("date_to"),
-    currency: read("currency"),
-    status: read("status"),
-    requires_review: read("requires_review"),
-  };
-  const rangeError =
-    form.date_from && form.date_to && form.date_from > form.date_to ? "The start date is after the end date" : "";
-  const results = useApi<Page<InvoiceSearchItem>>(
-    `/api/v1/search/invoices${qs({ ...applied, page, page_size: INVOICE_PAGE_SIZE })}`,
-  );
+  const read = (): InvoiceForm => Object.fromEntries(INVOICE_KEYS.map((k) => [k, params.get(k) ?? ""])) as InvoiceForm;
+  const [form, setForm] = useState<InvoiceForm>(read);
+  const applied = read();
+  const anyApplied = INVOICE_KEYS.some((k) => applied[k]);
+  const rangeError = form.date_from && form.date_to && form.date_from > form.date_to ? "The start date is after the end date" : "";
+  const results = useApi<Page<InvoiceSearchItem>>(`/api/v1/search/invoices${qs({ ...applied, page, page_size: INVOICE_PAGE_SIZE })}`);
 
   return (
     <div>
       <form
         role="search"
         aria-label="Invoice filters"
-        className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4"
+        className="mb-5 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4"
         onSubmit={(e) => {
           e.preventDefault();
           if (!rangeError) setParams({ ...form, page: null });
@@ -227,14 +268,10 @@ function InvoiceSearch() {
           </Field>
         ))}
         <Field id="inv-date-from" label="Date from">
-          {(a) => (
-            <Input {...a} type="date" value={form.date_from} onChange={(e) => setForm({ ...form, date_from: e.target.value })} />
-          )}
+          {(a) => <Input {...a} type="date" value={form.date_from} onChange={(e) => setForm({ ...form, date_from: e.target.value })} />}
         </Field>
         <Field id="inv-date-to" label="Date to" error={rangeError || undefined}>
-          {(a) => (
-            <Input {...a} type="date" value={form.date_to} onChange={(e) => setForm({ ...form, date_to: e.target.value })} />
-          )}
+          {(a) => <Input {...a} type="date" value={form.date_to} onChange={(e) => setForm({ ...form, date_to: e.target.value })} />}
         </Field>
         <Field id="inv-currency" label="Currency">
           {(a) => (
@@ -261,47 +298,50 @@ function InvoiceSearch() {
         </Field>
         <Field id="inv-review" label="Review flag">
           {(a) => (
-            <Select
-              {...a}
-              value={form.requires_review}
-              onChange={(e) => setForm({ ...form, requires_review: e.target.value })}
-            >
+            <Select {...a} value={form.requires_review} onChange={(e) => setForm({ ...form, requires_review: e.target.value })}>
               <option value="">Any</option>
               <option value="true">Needs review</option>
               <option value="false">No review needed</option>
             </Select>
           )}
         </Field>
-        <div className="flex items-end gap-2 sm:col-span-2 lg:col-span-3">
-          <Button type="submit" disabled={!!rangeError}>
+        <div className="flex flex-wrap items-end gap-2 sm:col-span-2 lg:col-span-3">
+          <Button type="submit" variant="primary" disabled={!!rangeError}>
             <SearchIcon aria-hidden="true" /> Apply filters
           </Button>
           <Button
             type="button"
-            variant="outline"
+            disabled={!anyApplied && !INVOICE_KEYS.some((k) => form[k])}
             onClick={() => {
-              const cleared = Object.fromEntries(Object.keys(form).map((k) => [k, ""])) as typeof form;
+              const cleared = Object.fromEntries(INVOICE_KEYS.map((k) => [k, ""])) as InvoiceForm;
               setForm(cleared);
               setParams({ ...cleared, page: null });
             }}
           >
-            Clear
+            <FilterX aria-hidden="true" /> Reset filters
           </Button>
         </div>
       </form>
 
       {results.error && <ErrorState error={results.error} onRetry={results.reload} />}
-      {!results.data && !results.error && <Loading label="Searching" />}
-      {results.data && results.data.total === 0 && <Empty>No invoices match these filters.</Empty>}
+      {!results.data && !results.error && <TableSkeleton cols={6} label="Searching" />}
+      {results.data && results.data.total === 0 && (
+        <EmptyState icon={SearchX} title="No invoices match these filters.">
+          Loosen a filter or reset them all.
+        </EmptyState>
+      )}
       {results.data && results.data.total > 0 && (
         <>
+          <p className="mb-2 text-xs text-muted-foreground" role="status">
+            {results.data.total} invoice{results.data.total === 1 ? "" : "s"}
+          </p>
           <Table caption="Invoice search results">
             <thead>
               <tr>
                 <Th>Invoice</Th>
                 <Th>Date</Th>
                 <Th>Supplier</Th>
-                <Th>Customer</Th>
+                <Th className="hidden lg:table-cell">Customer</Th>
                 <Th className="text-right">Total</Th>
                 <Th>Document</Th>
                 <Th>Status</Th>
@@ -311,16 +351,16 @@ function InvoiceSearch() {
               {results.data.items.map((inv) => (
                 <Tr key={inv.id}>
                   <Td>
-                    <Link href={`/review?invoice=${inv.id}`} className="text-primary hover:underline">
+                    <Link href={`/review?invoice=${inv.id}`} className="font-semibold text-button-primary hover:underline">
                       {inv.invoice_number ?? "(no number)"}
                     </Link>
                   </Td>
                   <Td className="whitespace-nowrap tabular-nums">{inv.invoice_date ?? "—"}</Td>
                   <Td className="max-w-48 truncate">{inv.supplier_name ?? "—"}</Td>
-                  <Td className="max-w-48 truncate">{inv.customer_name ?? "—"}</Td>
+                  <Td className="hidden max-w-48 truncate lg:table-cell">{inv.customer_name ?? "—"}</Td>
                   <Td className="text-right whitespace-nowrap tabular-nums">{formatAmount(inv.total, inv.currency)}</Td>
                   <Td className="max-w-56">
-                    <Link href={`/documents/${inv.document_id}`} className="block truncate hover:underline">
+                    <Link href={docHref(inv.document_id, inv.page_start)} className="block truncate hover:text-button-primary hover:underline">
                       {inv.document_name}
                     </Link>
                     <span className="text-xs text-muted-foreground">{sourceRef(inv)}</span>
@@ -332,12 +372,7 @@ function InvoiceSearch() {
               ))}
             </tbody>
           </Table>
-          <Pagination
-            page={page}
-            pageSize={INVOICE_PAGE_SIZE}
-            total={results.data.total}
-            onPage={(p) => setParams({ page: String(p) })}
-          />
+          <Pagination page={page} pageSize={INVOICE_PAGE_SIZE} total={results.data.total} onPage={(p) => setParams({ page: String(p) })} />
         </>
       )}
     </div>
@@ -356,14 +391,16 @@ function SemanticSearch() {
         id="semantic-q"
         label="Describe what you are looking for"
         hint="Finds passages by meaning, not exact words"
+        placeholder="e.g. transport of goods by truck"
         initial={q}
         minLength={2}
         maxLength={1000}
         onSubmit={(v) => setParams({ sq: v })}
+        onClear={() => setParams({ sq: null })}
       >
         <Field id="semantic-k" label="Results" className="w-24">
           {(a) => (
-            <Select {...a} value={k} onChange={(e) => setParams({ k: e.target.value })}>
+            <Select {...a} value={k} onChange={(e) => setParams({ k: e.target.value === "10" ? null : e.target.value })}>
               {["5", "10", "20", "50"].map((n) => (
                 <option key={n} value={n}>
                   {n}
@@ -385,29 +422,41 @@ function SemanticSearch() {
           )}
         </Field>
       </SearchBox>
-      {!q && <Empty>Enter a description to search document passages by meaning.</Empty>}
+      {!q && (
+        <EmptyState icon={Sparkles} title="Search by meaning">
+          Describe what you need in your own words. Passages are ranked by similarity to your description.
+        </EmptyState>
+      )}
       {res.error && <ErrorState error={res.error} onRetry={res.reload} />}
       {q && res.loading && !res.data && <Loading label="Searching" />}
-      {res.data && res.data.results.length === 0 && <Empty>No passages scored above the minimum.</Empty>}
+      {res.data && res.data.results.length === 0 && (
+        <EmptyState icon={SearchX} title="No passages found">
+          No passage scored above the minimum. Lower the minimum score or rephrase.
+        </EmptyState>
+      )}
       {res.data && res.data.results.length > 0 && (
         <>
           <p className="mb-2 text-xs text-muted-foreground" role="status">
-            {res.data.results.length} passage{res.data.results.length === 1 ? "" : "s"}, ranked by cosine similarity (
-            {res.data.model})
+            {res.data.results.length} passage{res.data.results.length === 1 ? "" : "s"}, ranked by cosine similarity ({res.data.model})
           </p>
-          <ol className="divide-y rounded-md border" aria-label="Semantic results">
+          <ol className="divide-y rounded-lg border" aria-label="Semantic results">
             {res.data.results.map((h) => (
-              <li key={`${h.document_id}-${h.page_number}-${h.chunk_index}`} className="space-y-1 px-3 py-2">
-                <div className="flex flex-wrap items-baseline gap-x-2 text-sm">
-                  <span className="w-12 font-mono text-xs tabular-nums">{h.score.toFixed(3)}</span>
-                  <Link href={`/documents/${h.document_id}?tab=pages`} className="font-medium text-primary hover:underline">
-                    {h.document_name}
-                  </Link>
-                  <span className="text-xs text-muted-foreground">
-                    page {h.page_number} · passage {h.chunk_index + 1}
-                  </span>
+              <li key={`${h.document_id}-${h.page_number}-${h.chunk_index}`} className="flex flex-wrap items-start justify-between gap-3 px-4 py-3">
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className="flex flex-wrap items-baseline gap-x-2">
+                    <span className="rounded-sm bg-table-header px-1.5 font-mono text-xs tabular-nums" title="Similarity score">
+                      {h.score.toFixed(3)}
+                    </span>
+                    <Link href={docHref(h.document_id, h.page_number)} className="font-semibold text-foreground hover:text-button-primary hover:underline">
+                      {h.document_name}
+                    </Link>
+                    <span className="text-xs text-muted-foreground">
+                      page {h.page_number} · passage {h.chunk_index + 1}
+                    </span>
+                  </div>
+                  <p className="line-clamp-3 text-[13px] text-secondary-foreground">{h.content}</p>
                 </div>
-                <p className="line-clamp-3 text-sm text-foreground/90">{h.content}</p>
+                <ViewDocument href={docHref(h.document_id, h.page_number)} />
               </li>
             ))}
           </ol>

@@ -1,35 +1,56 @@
 "use client";
 
-import { FileUp, Upload as UploadIcon, X } from "lucide-react";
+import { AlertTriangle, CheckCircle2, FileUp, FolderOpen, RotateCw, Trash2, Upload as UploadIcon, X, XCircle } from "lucide-react";
 import Link from "next/link";
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { Badge, StatusBadge } from "@/components/ui/badges";
 import { Button } from "@/components/ui/button";
 import { ErrorState, LiveStatus, PageHeader, Progress, Section, Table, Td, Th, Tr } from "@/components/ui/data";
+import { IconButton } from "@/components/ui/overlay";
+import { useToast } from "@/components/ui/toast";
 import { useApi } from "@/hooks/use-api";
 import { ApiError, uploadDocuments, type DocumentStatusOut, type UploadItem } from "@/lib/api/client";
 import { formatBytes, humanize } from "@/lib/format";
+import { cn } from "@/lib/utils";
 
-// Mirrors the server's allowlist for early feedback only; the server validates every file again.
+// Mirrors the server's allowlist for early feedback only; the server validates every file again
+// (extension, MIME type and magic bytes).
 export const ACCEPTED = [".pdf", ".jpg", ".jpeg", ".png", ".tif", ".tiff", ".xlsx", ".xls", ".csv"];
+// The API's defaults (MAX_UPLOAD_MB=100, MAX_FILES_PER_UPLOAD=20). A deployment can change them,
+// so they only produce warnings here; the server's answer is what counts.
+const DEFAULT_MAX_MB = 100;
+const DEFAULT_MAX_FILES = 20;
 const ACTIVE = new Set(["queued", "processing"]);
 
 function extOf(name: string): string {
   const i = name.lastIndexOf(".");
   return i >= 0 ? name.slice(i).toLowerCase() : "";
 }
+const keyOf = (f: File) => `${f.name}:${f.size}:${f.lastModified}`;
+
+type Check = { state: "ready" | "warning" | "invalid"; message: string };
+function check(f: File): Check {
+  if (!ACCEPTED.includes(extOf(f.name))) return { state: "invalid", message: "Unsupported file type" };
+  if (f.size === 0) return { state: "invalid", message: "File is empty" };
+  if (f.size > DEFAULT_MAX_MB * 1024 * 1024)
+    return { state: "warning", message: `Larger than the ${DEFAULT_MAX_MB} MB default limit; the server may reject it` };
+  return { state: "ready", message: "Ready" };
+}
 
 export function UploadView({ upload = uploadDocuments }: { upload?: typeof uploadDocuments }) {
-  const inputId = useId();
+  const toast = useToast();
   const inputRef = useRef<HTMLInputElement>(null);
   const [files, setFiles] = useState<File[]>([]);
   const [dragging, setDragging] = useState(false);
   const [sending, setSending] = useState(false);
   const [progress, setProgress] = useState(0);
   const [error, setError] = useState<ApiError>();
+  const [notice, setNotice] = useState("");
   const [results, setResults] = useState<UploadItem[]>([]);
   const [states, setStates] = useState<Record<string, string>>({});
+  const sendingRef = useRef(false);
+
   const onStatus = useCallback((id: string, st: string) => {
     setStates((prev) => (prev[id] === st ? prev : { ...prev, [id]: st }));
   }, []);
@@ -42,151 +63,246 @@ export function UploadView({ upload = uploadDocuments }: { upload?: typeof uploa
     : "";
 
   function add(list: FileList | null) {
-    if (!list) return;
+    if (!list || sendingRef.current) return;
     const incoming = Array.from(list);
-    setFiles((prev) => {
-      const seen = new Set(prev.map((f) => `${f.name}:${f.size}:${f.lastModified}`));
-      return [...prev, ...incoming.filter((f) => !seen.has(`${f.name}:${f.size}:${f.lastModified}`))];
-    });
+    const seen = new Set(files.map(keyOf));
+    const fresh = incoming.filter((f) => !seen.has(keyOf(f)));
+    const skipped = incoming.length - fresh.length;
+    setNotice(skipped ? `${skipped} file${skipped === 1 ? " was" : "s were"} already selected and skipped.` : "");
+    setError(undefined);
+    setFiles((prev) => [...prev, ...fresh]);
   }
 
+  const sendable = files.filter((f) => check(f).state !== "invalid");
+  const invalidCount = files.length - sendable.length;
+  const totalBytes = sendable.reduce((n, f) => n + f.size, 0);
+
   async function submit() {
-    if (files.length === 0 || sending) return;
+    // The ref blocks a second submit even before React re-renders the disabled button.
+    if (sendable.length === 0 || sendingRef.current) return;
+    sendingRef.current = true;
     setSending(true);
     setError(undefined);
     setProgress(0);
     try {
-      const res = await upload(files, setProgress);
+      const res = await upload(sendable, setProgress);
       setResults((prev) => [...res.items, ...prev]);
-      setFiles([]);
+      setFiles((prev) => prev.filter((f) => check(f).state === "invalid"));
+      if (res.accepted) toast.show("success", `${res.accepted} document${res.accepted === 1 ? "" : "s"} uploaded`, "Processing has started.");
+      if (res.rejected) toast.show("warning", `${res.rejected} file${res.rejected === 1 ? "" : "s"} rejected`, "See the reasons below.");
     } catch (e) {
-      if (e instanceof ApiError) {
-        setError(e);
-        // UPLOAD_REJECTED carries one entry per file with its reason.
-        if (e.code === "UPLOAD_REJECTED") {
-          const rejected = e.details.map(
-            (d) =>
-              ({
-                filename: String(d.filename ?? ""),
-                accepted: false,
-                error: { code: String(d.code ?? ""), message: String(d.message ?? "") },
-              }) as UploadItem,
-          );
-          setResults((prev) => [...rejected, ...prev]);
-          setFiles([]);
-        }
-      } else setError(new ApiError(0, "UNKNOWN", "Upload failed"));
+      const err = e instanceof ApiError ? e : new ApiError(0, "UNKNOWN", "Upload failed");
+      // UPLOAD_REJECTED carries one entry per file with its reason; nothing else was stored.
+      if (err.code === "UPLOAD_REJECTED") {
+        const rejected = err.details.map(
+          (d) =>
+            ({
+              filename: String(d.filename ?? ""),
+              accepted: false,
+              error: { code: String(d.code ?? ""), message: String(d.message ?? "") },
+            }) as UploadItem,
+        );
+        setResults((prev) => [...rejected, ...prev]);
+        setFiles((prev) => prev.filter((f) => check(f).state === "invalid"));
+        toast.show("error", "Upload rejected", err.message);
+      } else {
+        // Network or server failure: keep the selection so "Retry upload" resends the same files.
+        setError(err);
+        toast.show("error", "Upload failed", err.message);
+      }
     } finally {
+      sendingRef.current = false;
       setSending(false);
     }
   }
 
-  const unsupported = files.filter((f) => !ACCEPTED.includes(extOf(f.name)));
-  const totalBytes = files.reduce((n, f) => n + f.size, 0);
-
   return (
-    <div className="space-y-6">
+    <div className="mx-auto max-w-6xl">
       <PageHeader
-        title="Upload"
-        description="PDF, JPG, PNG, TIFF, XLSX, XLS or CSV. Files are checked, stored and processed in the background."
+        title="Upload Documents"
+        description="Add invoices as PDFs, images or spreadsheets. Each file is checked, stored and processed in the background."
       />
 
-      <div
-        onDragOver={(e) => {
-          e.preventDefault();
-          setDragging(true);
-        }}
-        onDragLeave={() => setDragging(false)}
-        onDrop={(e) => {
-          e.preventDefault();
-          setDragging(false);
-          add(e.dataTransfer.files);
-        }}
-        className={
-          "flex flex-col items-center justify-center gap-2 rounded-md border border-dashed px-4 py-8 text-center text-sm " +
-          (dragging ? "border-primary bg-blue-50" : "bg-muted/30")
-        }
-      >
-        <FileUp className="size-6 text-muted-foreground" aria-hidden="true" />
-        <p>
-          Drag files here, or{" "}
-          <label htmlFor={inputId} className="cursor-pointer text-primary underline-offset-2 hover:underline">
-            choose files
-          </label>
-        </p>
-        <p className="text-xs text-muted-foreground">Several files can be uploaded at once.</p>
-        <input
-          ref={inputRef}
-          id={inputId}
-          type="file"
-          multiple
-          accept={ACCEPTED.join(",")}
-          className="sr-only"
-          onChange={(e) => {
-            add(e.target.files);
-            e.target.value = "";
+      <div className="space-y-6">
+        <div
+          onDragEnter={(e) => {
+            e.preventDefault();
+            if (!sending) setDragging(true);
           }}
-        />
-      </div>
-
-      {files.length > 0 && (
-        <Section title={`Selected (${files.length}, ${formatBytes(totalBytes)})`}>
-          <ul className="divide-y rounded-md border text-sm">
-            {files.map((f, i) => (
-              <li key={`${f.name}-${i}`} className="flex items-center justify-between gap-2 px-3 py-1.5">
-                <span className="truncate">
-                  {f.name} <span className="text-xs text-muted-foreground">({formatBytes(f.size)})</span>
-                  {!ACCEPTED.includes(extOf(f.name)) && (
-                    <span className="ml-2 text-xs text-destructive">Unsupported type, will be rejected</span>
-                  )}
-                </span>
-                <Button
-                  size="icon-sm"
-                  variant="ghost"
-                  aria-label={`Remove ${f.name}`}
-                  disabled={sending}
-                  onClick={() => setFiles((prev) => prev.filter((_, j) => j !== i))}
-                >
-                  <X aria-hidden="true" />
-                </Button>
-              </li>
-            ))}
-          </ul>
-          <div className="flex items-center gap-3">
-            <Button onClick={() => void submit()} disabled={sending || files.length === unsupported.length}>
-              <UploadIcon aria-hidden="true" /> {sending ? "Uploading…" : `Upload ${files.length} file(s)`}
-            </Button>
-            {sending && (
-              <div className="w-48">
-                <Progress value={progress * 100} label="Upload progress" />
-              </div>
-            )}
+          onDragOver={(e) => {
+            e.preventDefault();
+            e.dataTransfer.dropEffect = sending ? "none" : "copy";
+          }}
+          onDragLeave={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false);
+          }}
+          onDrop={(e) => {
+            e.preventDefault();
+            setDragging(false);
+            add(e.dataTransfer.files);
+          }}
+          className={cn(
+            "flex flex-col items-center justify-center gap-3 rounded-lg border-2 border-dashed bg-card px-6 py-10 text-center transition-colors duration-150",
+            dragging ? "border-button-primary bg-warning-background" : "border-input",
+          )}
+        >
+          <span className="flex size-12 items-center justify-center rounded-full bg-table-header text-brand-primary">
+            <FileUp className="size-6" aria-hidden="true" />
+          </span>
+          <div>
+            <p className="text-base font-semibold">{dragging ? "Drop files to add them" : "Drag and drop files here"}</p>
+            <p className="mt-1 text-sm text-muted-foreground">or choose them from your computer</p>
           </div>
-        </Section>
-      )}
+          <Button variant="primary" onClick={() => inputRef.current?.click()} disabled={sending}>
+            <FolderOpen aria-hidden="true" /> Browse Files
+          </Button>
+          <input
+            ref={inputRef}
+            aria-label="Choose files to upload"
+            type="file"
+            multiple
+            accept={ACCEPTED.join(",")}
+            className="sr-only"
+            tabIndex={-1}
+            onChange={(e) => {
+              add(e.target.files);
+              e.target.value = "";
+            }}
+          />
+          <dl className="mt-1 grid gap-x-6 gap-y-1 text-xs text-muted-foreground sm:grid-cols-3">
+            <div>
+              <dt className="inline font-medium text-secondary-foreground">Formats: </dt>
+              <dd className="inline">PDF, JPG, PNG, TIFF, XLSX, XLS, CSV</dd>
+            </div>
+            <div>
+              <dt className="inline font-medium text-secondary-foreground">Size: </dt>
+              <dd className="inline">up to {DEFAULT_MAX_MB} MB per file (default)</dd>
+            </div>
+            <div>
+              <dt className="inline font-medium text-secondary-foreground">Batch: </dt>
+              <dd className="inline">up to {DEFAULT_MAX_FILES} files (default)</dd>
+            </div>
+          </dl>
+        </div>
 
-      {error && <ErrorState error={error} />}
+        {notice && (
+          <p role="status" className="flex items-center gap-2 text-sm text-info-foreground">
+            <AlertTriangle className="size-4" aria-hidden="true" /> {notice}
+          </p>
+        )}
 
-      {results.length > 0 && (
-        <Section title="Uploaded">
-          <LiveStatus message={summary} />
-          <Table caption="Upload results">
-            <thead>
-              <tr>
-                <Th>File</Th>
-                <Th>Result</Th>
-                <Th>Processing</Th>
-                <Th className="w-48">Progress</Th>
-              </tr>
-            </thead>
-            <tbody>
-              {results.map((r, i) => (
-                <ResultRow key={r.document_id ?? `rejected-${i}-${r.filename}`} item={r} onStatus={onStatus} />
-              ))}
-            </tbody>
-          </Table>
-        </Section>
-      )}
+        {files.length > 0 && (
+          <Section
+            title="Selected files"
+            description={`${files.length} file${files.length === 1 ? "" : "s"} · ${formatBytes(totalBytes)} to upload`}
+            flush
+            actions={
+              <Button size="sm" variant="ghost" disabled={sending} onClick={() => setFiles([])}>
+                <Trash2 aria-hidden="true" /> Clear all
+              </Button>
+            }
+          >
+            <Table caption="Selected files" bordered={false}>
+              <thead>
+                <tr>
+                  <Th>File</Th>
+                  <Th>Type</Th>
+                  <Th className="text-right">Size</Th>
+                  <Th>Check</Th>
+                  <Th className="w-12">
+                    <span className="sr-only">Remove</span>
+                  </Th>
+                </tr>
+              </thead>
+              <tbody>
+                {files.map((f) => {
+                  const c = check(f);
+                  return (
+                    <Tr key={keyOf(f)}>
+                      <Td className="max-w-80 truncate font-medium" title={f.name}>
+                        {f.name}
+                      </Td>
+                      <Td className="text-xs text-secondary-foreground uppercase">{extOf(f.name).slice(1) || "—"}</Td>
+                      <Td className="text-right whitespace-nowrap tabular-nums">{formatBytes(f.size)}</Td>
+                      <Td>
+                        {c.state === "ready" && (
+                          <Badge tone="success" icon={CheckCircle2}>
+                            Ready
+                          </Badge>
+                        )}
+                        {c.state === "warning" && (
+                          <Badge tone="warning" icon={AlertTriangle}>
+                            {c.message}
+                          </Badge>
+                        )}
+                        {c.state === "invalid" && (
+                          <Badge tone="danger" icon={XCircle}>
+                            {c.message}, will not be sent
+                          </Badge>
+                        )}
+                      </Td>
+                      <Td>
+                        <IconButton
+                          size="icon-sm"
+                          label={`Remove ${f.name}`}
+                          disabled={sending}
+                          onClick={() => setFiles((prev) => prev.filter((x) => keyOf(x) !== keyOf(f)))}
+                        >
+                          <X aria-hidden="true" />
+                        </IconButton>
+                      </Td>
+                    </Tr>
+                  );
+                })}
+              </tbody>
+            </Table>
+            <div className="flex flex-wrap items-center gap-3 border-t px-4 py-3 sm:px-5">
+              <Button variant="primary" onClick={() => void submit()} loading={sending} disabled={sendable.length === 0}>
+                {!sending && (error ? <RotateCw aria-hidden="true" /> : <UploadIcon aria-hidden="true" />)}
+                {sending
+                  ? "Uploading…"
+                  : error
+                    ? "Retry upload"
+                    : `Upload ${sendable.length} file${sendable.length === 1 ? "" : "s"}`}
+              </Button>
+              {sending && (
+                <div className="flex w-56 items-center gap-2">
+                  <Progress value={progress * 100} label="Upload progress" />
+                  <span className="w-9 text-right text-xs tabular-nums">{Math.round(progress * 100)}%</span>
+                </div>
+              )}
+              {invalidCount > 0 && !sending && (
+                <span className="text-xs text-muted-foreground">
+                  {invalidCount} unsupported file{invalidCount === 1 ? "" : "s"} will be skipped.
+                </span>
+              )}
+            </div>
+          </Section>
+        )}
+
+        {error && <ErrorState error={error} />}
+
+        {results.length > 0 && (
+          <Section title="Uploaded" description="Status updates live while each document is processed." flush>
+            <LiveStatus message={summary} />
+            <Table caption="Upload results" bordered={false}>
+              <thead>
+                <tr>
+                  <Th>File</Th>
+                  <Th>Upload</Th>
+                  <Th>Processing</Th>
+                  <Th className="w-48">Progress</Th>
+                </tr>
+              </thead>
+              <tbody>
+                {results.map((r, i) => (
+                  <ResultRow key={r.document_id ?? `rejected-${i}-${r.filename}`} item={r} onStatus={onStatus} />
+                ))}
+              </tbody>
+            </Table>
+          </Section>
+        )}
+      </div>
     </div>
   );
 }
@@ -203,38 +319,50 @@ function ResultRow({ item, onStatus }: { item: UploadItem; onStatus: (id: string
   if (!item.accepted) {
     return (
       <Tr>
-        <Td className="max-w-72 truncate">{item.filename}</Td>
+        <Td className="max-w-72 truncate font-medium">{item.filename}</Td>
         <Td colSpan={3}>
-          <Badge tone="danger" icon={X}>
-            Rejected
-          </Badge>{" "}
-          <span className="text-sm">{item.error?.message}</span>{" "}
-          <span className="font-mono text-xs text-muted-foreground">{item.error?.code}</span>
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge tone="danger" icon={XCircle}>
+              Rejected
+            </Badge>
+            <span className="text-[13px]">{item.error?.message}</span>
+            <span className="font-mono text-xs text-muted-foreground">{item.error?.code}</span>
+          </div>
         </Td>
       </Tr>
     );
   }
   const s = status.data;
+  const st = s?.status ?? item.status ?? "queued";
   return (
     <Tr>
-      <Td className="max-w-72 truncate">
-        <Link href={`/documents/${item.document_id}`} className="text-primary hover:underline">
+      <Td className="max-w-72">
+        <Link
+          href={`/documents/${item.document_id}`}
+          className="block truncate font-medium text-foreground hover:text-button-primary hover:underline"
+        >
           {item.filename}
         </Link>
-        {item.duplicate_of_document_id && (
-          <span className="ml-1 text-xs text-muted-foreground">(same file uploaded before)</span>
+        {item.duplicate_of_document_id && <p className="text-xs text-muted-foreground">Same file was uploaded before</p>}
+      </Td>
+      <Td>
+        <Badge tone="success" icon={CheckCircle2}>
+          Accepted
+        </Badge>
+      </Td>
+      <Td>
+        <div className="flex flex-wrap items-center gap-2">
+          <StatusBadge status={st} />
+          {s && ACTIVE.has(s.status) && s.stage && <span className="text-xs text-muted-foreground">{humanize(s.stage)}</span>}
+        </div>
+        {s?.job?.error_message && <p className="mt-0.5 text-xs text-error-foreground">{s.job.error_message}</p>}
+      </Td>
+      <Td>
+        {st === "queued" ? (
+          <span className="text-xs text-muted-foreground">Waiting in queue</span>
+        ) : (
+          <Progress value={s?.progress_pct ?? 0} label={`Processing progress for ${item.filename}`} />
         )}
-      </Td>
-      <Td>
-        <Badge tone="success">Accepted</Badge>
-      </Td>
-      <Td>
-        <StatusBadge status={s?.status ?? item.status ?? "queued"} />{" "}
-        <span className="text-xs text-muted-foreground">{s && ACTIVE.has(s.status) ? humanize(s.stage) : ""}</span>
-        {s?.job?.error_message && <p className="text-xs text-muted-foreground">{s.job.error_message}</p>}
-      </Td>
-      <Td>
-        <Progress value={s?.progress_pct ?? 0} label={`Processing progress for ${item.filename}`} />
       </Td>
     </Tr>
   );

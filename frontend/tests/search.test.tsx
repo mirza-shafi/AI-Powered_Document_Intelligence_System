@@ -72,7 +72,7 @@ describe("search flow", () => {
     expect(mark.tagName).toBe("MARK");
     expect(container.querySelector("img")).toBeNull();
     expect(screen.getByText(/<img src=x onerror="alert\(1\)"> charges/)).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "northwind.pdf" })).toHaveAttribute("href", `/documents/${DOC}?tab=pages`);
+    expect(screen.getByRole("link", { name: "northwind.pdf" })).toHaveAttribute("href", `/documents/${DOC}?page=2`);
     expect(calls[0].url).toContain("/api/v1/search/text?q=freight&page=1&page_size=20");
   });
 
